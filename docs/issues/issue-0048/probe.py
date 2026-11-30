@@ -209,7 +209,8 @@ def main():
             "npm": "@ai-sdk/openai-compatible", "name": "Fake",
             "options": {"baseURL": f"http://127.0.0.1:{PORT}/v1", "apiKey": "unused"},
             "models": models}}}, f)
-    for command in (["wukong", "--version"], ["opencode", "--version"]):
+    for command in (["sha256sum", "/usr/local/bin/wukong", "/usr/local/bin/wukong-schedulerd"],
+                    ["opencode", "--version"]):
         print(subprocess.run(command, capture_output=True, text=True).stdout.strip())
     manual_checks()
     daemon_checks()

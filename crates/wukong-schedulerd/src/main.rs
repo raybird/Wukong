@@ -102,6 +102,8 @@ async fn run(cli: Cli) -> Result<(), String> {
             history.as_ref(),
             auto_maintenance::AutoMaintenanceConfig::from_env(),
             wukong_runtime::util::now_unix(),
+            &mut cfg,
+            &settings_path,
         )
         .await?;
         return Ok(());
@@ -149,6 +151,8 @@ async fn run(cli: Cli) -> Result<(), String> {
                     history.as_ref(),
                     auto_maintenance::AutoMaintenanceConfig::from_env(),
                     wukong_runtime::util::now_unix(),
+                    &mut cfg,
+                    &settings_path,
                 )
                 .await
                 {
@@ -181,6 +185,8 @@ async fn run_memory_maintenance(
     history: Option<&ChatHistoryStore>,
     policy: auto_maintenance::AutoMaintenanceConfig,
     now: i64,
+    cfg: &mut GatewayConfig,
+    settings_path: &std::path::Path,
 ) -> Result<(), String> {
     // live event 不屬於記憶，`WUKONG_MEMORY_AUTO_MAINTENANCE` 關不掉它；失敗也不擋記憶維護。
     if let Some(history) = history {
@@ -193,7 +199,16 @@ async fn run_memory_maintenance(
             Err(e) => eprintln!("warning: chat live event prune failed: {e}"),
         }
     }
-    let report = auto_maintenance::run_once(memory, backend, policy).await?;
+    // issue-0048：摘要請求用目前的預設模型。讀不到設定就跳過這一輪，記憶內容不送到沒選的
+    // 模型，也不沿用舊模型；下一輪再試。
+    if policy.enabled {
+        if let Err(e) = refresh_model_settings(cfg, settings_path) {
+            eprintln!("warning: memory maintenance skipped, settings reload failed: {e}");
+            return Ok(());
+        }
+    }
+    let model = cfg.default_model.as_deref();
+    let report = auto_maintenance::run_once(memory, backend, policy, model).await?;
     if report.summaries_created > 0 || report.memories_pruned > 0 {
         eprintln!(
             "memory maintenance completed scopes={} summaries={} pruned={}",
@@ -346,8 +361,8 @@ async fn shutdown_signal() {
     }
 }
 
-// Reload before claiming jobs so UI model changes take effect without a restart.
-// Invalid settings must not run jobs with a stale model.
+// Reload before claiming jobs and before memory maintenance so UI model changes take effect
+// without a restart. Invalid settings must not run jobs or maintenance with a stale model.
 fn refresh_model_settings(
     cfg: &mut GatewayConfig,
     path: &std::path::Path,
@@ -425,6 +440,8 @@ mod tests {
             Some(&history),
             memory_maintenance_off,
             now,
+            &mut resolve_config(&Cli::parse_from(["wukong-schedulerd"])),
+            std::path::Path::new("/nonexistent/settings.json"),
         )
         .await
         .unwrap();
@@ -740,5 +757,155 @@ mod tests {
             vec!["agent".to_string(), "go".to_string()]
         );
         assert_eq!(cfg.scope, "project:X");
+    }
+
+    /// 記下每次呼叫參數、回一段摘要的假 agent。
+    fn recording_agent(dir: &std::path::Path) -> AgentBackend {
+        let script = dir.join("agent.sh");
+        std::fs::write(
+            &script,
+            "state=$1\nshift\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> \"$state/argv\"; done\nprintf 'summary\\n'\n",
+        )
+        .unwrap();
+        AgentBackend::Cli(wukong_gateway::backend::AgentCliBackend {
+            command: vec![
+                "sh".to_string(),
+                script.to_string_lossy().into_owned(),
+                dir.to_string_lossy().into_owned(),
+            ],
+            workspace: None,
+        })
+    }
+
+    /// 取走假 agent 到目前為止收到的 `--model` 值；沒被呼叫過時是 `None`。
+    fn take_models(dir: &std::path::Path) -> Option<Vec<String>> {
+        let path = dir.join("argv");
+        let argv = std::fs::read_to_string(&path).ok()?;
+        std::fs::remove_file(&path).unwrap();
+        let lines: Vec<&str> = argv.lines().collect();
+        Some(
+            lines
+                .windows(2)
+                .filter(|pair| pair[0] == "--model")
+                .map(|pair| pair[1].to_string())
+                .collect(),
+        )
+    }
+
+    async fn two_events(memory: &Memory, scope: &str) {
+        for text in ["a", "b"] {
+            memory
+                .remember(wukong_memory::RememberInput {
+                    scope: scope.to_string(),
+                    session_id: Some("ses_1".to_string()),
+                    items: vec![wukong_memory::MemoryItem {
+                        kind: wukong_memory::MemoryKind::Event,
+                        text: text.to_string(),
+                        importance: None,
+                        dedupe_key: None,
+                    }],
+                })
+                .await
+                .unwrap();
+        }
+    }
+
+    async fn candidates(memory: &Memory, scope: &str) -> i64 {
+        memory
+            .snapshot(Some(scope))
+            .await
+            .unwrap()
+            .consolidation_candidates
+    }
+
+    fn save_default_model(path: &std::path::Path, model: &str) {
+        let mut settings = wukong_settings::Settings::default();
+        settings.agent.default_model = Some(model.to_string());
+        wukong_settings::save_settings(path, &settings).unwrap();
+    }
+
+    // issue-0048 SCN-001、SCN-005：每次整理前重讀設定，改模型不用重啟。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn maintenance_reads_the_default_model_before_each_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_url = format!("sqlite://{}", dir.path().join("memory.db").display());
+        let memory = Memory::open(&db_url).await.unwrap();
+        let backend = recording_agent(dir.path());
+        let settings = dir.path().join("settings.json");
+        let mut cfg = resolve_config(&Cli::parse_from(["wukong-schedulerd"]));
+        let policy = auto_maintenance::AutoMaintenanceConfig::from_values(None, None, Some("2"));
+
+        for (scope, model) in [
+            ("project:A", "provider/first"),
+            ("project:B", "provider/second"),
+        ] {
+            two_events(&memory, scope).await;
+            save_default_model(&settings, model);
+            run_memory_maintenance(&memory, &backend, None, policy, 0, &mut cfg, &settings)
+                .await
+                .unwrap();
+            assert_eq!(take_models(dir.path()), Some(vec![model.to_string()]));
+            assert_eq!(candidates(&memory, scope).await, 0);
+        }
+    }
+
+    // issue-0048 SCN-006：設定檔損壞時不呼叫模型、記憶不動、live event 照常清理，修好後恢復。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn maintenance_is_skipped_while_settings_are_broken() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_url = format!("sqlite://{}", dir.path().join("memory.db").display());
+        let memory = Memory::open(&db_url).await.unwrap();
+        let history = ChatHistoryStore::open(&db_url).await.unwrap();
+        let now = 1_800_000_000;
+        history
+            .insert_live_event("user:tg-1", "answer", None, "old", None, now - 86_401)
+            .await
+            .unwrap();
+        let backend = recording_agent(dir.path());
+        let settings = dir.path().join("settings.json");
+        std::fs::write(&settings, "{").unwrap();
+        let mut cfg = resolve_config(&Cli::parse_from(["wukong-schedulerd"]));
+        cfg.apply_default_model(Some("provider/stale"));
+        let policy = auto_maintenance::AutoMaintenanceConfig::from_values(None, None, Some("2"));
+        two_events(&memory, "project:A").await;
+
+        run_memory_maintenance(
+            &memory,
+            &backend,
+            Some(&history),
+            policy,
+            now,
+            &mut cfg,
+            &settings,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(take_models(dir.path()), None);
+        assert_eq!(candidates(&memory, "project:A").await, 2);
+        assert!(history
+            .live_events_after("user:tg-1", 0, 100)
+            .await
+            .unwrap()
+            .is_empty());
+
+        save_default_model(&settings, "provider/fixed");
+        run_memory_maintenance(
+            &memory,
+            &backend,
+            Some(&history),
+            policy,
+            now,
+            &mut cfg,
+            &settings,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            take_models(dir.path()),
+            Some(vec!["provider/fixed".to_string()])
+        );
+        assert_eq!(candidates(&memory, "project:A").await, 0);
     }
 }

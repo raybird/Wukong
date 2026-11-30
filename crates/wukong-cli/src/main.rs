@@ -604,7 +604,14 @@ async fn run_memory_op(
             let scope = scope.clone().unwrap_or_else(|| cfg.scope.clone());
             println!(
                 "{}",
-                memory_consolidate(memory, backend, &scope, *dry_run).await?
+                memory_consolidate(
+                    memory,
+                    backend,
+                    &scope,
+                    *dry_run,
+                    cfg.default_model.as_deref(),
+                )
+                .await?
             );
         }
         MemoryOp::Prune { scope, dry_run } => {

@@ -17,6 +17,7 @@ pub async fn memory_auto_maintenance<B: AiBackend + Sync>(
     memory: &Memory,
     backend: &B,
     candidate_threshold: i64,
+    model: Option<&str>,
 ) -> Result<AutoMaintenanceReport, WukongError> {
     let mut report = AutoMaintenanceReport::default();
     if candidate_threshold <= 0 {
@@ -32,6 +33,7 @@ pub async fn memory_auto_maintenance<B: AiBackend + Sync>(
             backend,
             &scope,
             candidate_threshold,
+            model,
             &policy,
             &mut report,
         )
@@ -49,6 +51,7 @@ async fn maintain_scope<B: AiBackend + Sync>(
     backend: &B,
     scope: &str,
     candidate_threshold: i64,
+    model: Option<&str>,
     policy: &ConsolidatePolicy,
     report: &mut AutoMaintenanceReport,
 ) -> Result<(), WukongError> {
@@ -59,7 +62,7 @@ async fn maintain_scope<B: AiBackend + Sync>(
         return Ok(());
     }
 
-    let summarizer = OpencodeSummarizer::new(backend);
+    let summarizer = OpencodeSummarizer::new(backend, model);
     let ids = memory.consolidate(scope, policy, &summarizer).await?;
     let deleted = memory.prune_consolidated(Some(scope)).await?;
     report.scopes_consolidated += 1;
@@ -107,6 +110,7 @@ pub async fn memory_consolidate<B: AiBackend + Sync>(
     backend: &B,
     scope: &str,
     dry_run: bool,
+    model: Option<&str>,
 ) -> Result<String, WukongError> {
     let policy = ConsolidatePolicy::default();
     if dry_run {
@@ -117,7 +121,7 @@ pub async fn memory_consolidate<B: AiBackend + Sync>(
         }
         Ok(out)
     } else {
-        let summarizer = OpencodeSummarizer::new(backend);
+        let summarizer = OpencodeSummarizer::new(backend, model);
         let ids = memory.consolidate(scope, &policy, &summarizer).await?;
         Ok(format!("已建立 {} 筆摘要: {:?}", ids.len(), ids))
     }
@@ -232,7 +236,9 @@ mod tests {
         .await
         .unwrap();
 
-        let report = memory_auto_maintenance(&mem, &backend, 2).await.unwrap();
+        let report = memory_auto_maintenance(&mem, &backend, 2, None)
+            .await
+            .unwrap();
         assert_eq!(report.scopes_checked, 3);
         assert_eq!(report.scopes_consolidated, 2);
         assert_eq!(report.summaries_created, 2);
@@ -286,7 +292,7 @@ mod tests {
             }
         }
 
-        let report = memory_auto_maintenance(&mem, &FailingBackend, 2)
+        let report = memory_auto_maintenance(&mem, &FailingBackend, 2, None)
             .await
             .expect("one failing scope must not abort the whole pass");
 
@@ -302,5 +308,65 @@ mod tests {
         let b = mem.records(Some("project:B"), None, 20).await.unwrap();
         let b_texts: Vec<&str> = b.records.iter().map(|r| r.text.as_str()).collect();
         assert_eq!(b_texts, ["summary"]);
+    }
+
+    struct ModelRecorder(Mutex<Vec<Option<String>>>);
+
+    impl AiBackend for ModelRecorder {
+        async fn run(&self, req: AgentRequest) -> Result<AgentResponse, GatewayError> {
+            self.0.lock().unwrap().push(req.model);
+            Ok(AgentResponse {
+                text: "summary".to_string(),
+                session_id: None,
+            })
+        }
+    }
+
+    async fn remember_two_events(mem: &Memory, scope: &str) {
+        for text in ["a", "b"] {
+            mem.remember(RememberInput {
+                scope: scope.to_string(),
+                session_id: Some("ses_1".to_string()),
+                items: vec![MemoryItem {
+                    kind: MemoryKind::Event,
+                    text: text.to_string(),
+                    importance: None,
+                    dedupe_key: None,
+                }],
+            })
+            .await
+            .unwrap();
+        }
+    }
+
+    // issue-0048 SCN-001、SCN-003、SCN-004：兩個整併入口都把模型交給摘要請求。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn consolidation_requests_use_the_given_model() {
+        let mem = open_memory().await;
+        let backend = ModelRecorder(Mutex::new(Vec::new()));
+        for scope in ["project:A", "project:B"] {
+            remember_two_events(&mem, scope).await;
+        }
+        memory_auto_maintenance(&mem, &backend, 2, Some("provider/auto"))
+            .await
+            .unwrap();
+        remember_two_events(&mem, "project:C").await;
+        memory_consolidate(&mem, &backend, "project:C", false, Some("provider/manual"))
+            .await
+            .unwrap();
+        remember_two_events(&mem, "project:D").await;
+        memory_consolidate(&mem, &backend, "project:D", false, None)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            *backend.0.lock().unwrap(),
+            [
+                Some("provider/auto".to_string()),
+                Some("provider/auto".to_string()),
+                Some("provider/manual".to_string()),
+                None
+            ]
+        );
     }
 }
