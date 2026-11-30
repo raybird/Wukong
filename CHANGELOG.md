@@ -11,6 +11,14 @@
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-11-30
+
+### ⚠️ 升級注意
+
+- **從 v0.25.x 或更早版本升級的 Docker 部署，請先升到 v0.26.0 再升到本版。** OpenCode V2 的資料遷移是單向的，
+  只有 v0.26.0 的升級流程會先備份 `opencode-state`；本版不遷移資料，升級時不再停服務備份，
+  `--rollback` 只能回到 v0.26.0。
+
 ### Fixed
 
 - **記憶整併改用設定的預設模型。** 自動整理、排程的整併工作與 `wukong memory consolidate` 原本不指定模型，
@@ -1193,7 +1201,8 @@ server 模式補回那個 CLI 免費獲得的週期性重置，同時保留暖�
   不安全綁定（`0.0.0.0` + 空 token）啟動即拒絕（fail-closed，可用
   `WUKONG_WEB_ALLOW_INSECURE=1` 覆寫）；Telegram callback 加白名單檢查。
 
-[Unreleased]: https://github.com/raybird/Wukong/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/raybird/Wukong/compare/v0.26.1...HEAD
+[0.26.1]: https://github.com/raybird/Wukong/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/raybird/Wukong/compare/v0.25.1...v0.26.0
 [0.25.1]: https://github.com/raybird/Wukong/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/raybird/Wukong/compare/v0.24.0...v0.25.0
