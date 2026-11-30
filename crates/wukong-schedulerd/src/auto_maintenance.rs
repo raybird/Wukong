@@ -47,11 +47,12 @@ pub async fn run_once(
     memory: &Memory,
     backend: &AgentBackend,
     policy: AutoMaintenanceConfig,
+    model: Option<&str>,
 ) -> Result<AutoMaintenanceReport, String> {
     if !policy.enabled {
         return Ok(AutoMaintenanceReport::default());
     }
-    memory_auto_maintenance(memory, backend, policy.threshold)
+    memory_auto_maintenance(memory, backend, policy.threshold, model)
         .await
         .map_err(|error| error.to_string())
 }

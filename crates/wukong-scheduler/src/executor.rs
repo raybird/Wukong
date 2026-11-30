@@ -406,7 +406,8 @@ async fn execute_job_inner<B: AiBackend + QuestionResponder + Sync>(
             MaintenanceTask::Snapshot => memory_snapshot(ctx.memory, scope.as_deref()).await,
             MaintenanceTask::Consolidate => {
                 let scope = scope.as_deref().unwrap_or(&ctx.base_config.scope);
-                memory_consolidate(ctx.memory, ctx.backend, scope, false).await
+                let model = ctx.base_config.default_model.as_deref();
+                memory_consolidate(ctx.memory, ctx.backend, scope, false, model).await
             }
             MaintenanceTask::Prune => memory_prune(ctx.memory, scope.as_deref(), false).await,
         },
@@ -2236,5 +2237,45 @@ mod tests {
 
         assert!(out.success);
         assert!(out.message.contains("已刪除"));
+    }
+
+    // issue-0048 SCN-002：排程的整併工作使用設定的預設模型。
+    #[tokio::test(flavor = "multi_thread")]
+    async fn maintenance_consolidate_job_uses_the_default_model() {
+        let memory = open_memory().await;
+        memory
+            .remember(RememberInput {
+                scope: "project:X".to_string(),
+                session_id: Some("ses_1".to_string()),
+                items: vec![MemoryItem {
+                    kind: MemoryKind::Event,
+                    text: "event".to_string(),
+                    importance: None,
+                    dedupe_key: None,
+                }],
+            })
+            .await
+            .unwrap();
+        let backend = MockBackend::new(vec![Ok("摘要")]);
+        let mut cfg = cfg("project:Base");
+        cfg.default_model = Some("provider/model".to_string());
+        let ctx = ExecutionContext {
+            memory: &memory,
+            backend: &backend,
+            base_config: &cfg,
+            permission_policy: PermissionPolicy::Reject,
+        };
+        let job = job(JobKind::Maintenance {
+            scope: Some("project:X".to_string()),
+            task: MaintenanceTask::Consolidate,
+        });
+
+        let out = execute_job(&ctx, &job).await;
+
+        assert!(out.success, "{}", out.message);
+        assert_eq!(
+            *backend.models.lock().unwrap(),
+            [Some("provider/model".to_string())]
+        );
     }
 }

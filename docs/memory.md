@@ -19,6 +19,7 @@
 - **Adaptive gate**：過短／全停用詞的瑣碎查詢直接略過召回；CJK 查詢使用字元權重判斷，像 `連線` 這類短中文關鍵詞仍會召回，`可以`、`謝謝` 等低資訊量輸入會跳過。
 - **信心值與 telemetry**：回應 `confidence` 使用 top hit 的 decay-free `relevance = max(lexical, semantic)`，避免舊但高度相關的記憶被時間衰減壓低信心。每次 recall 會 best-effort 記錄 telemetry（只存 query hash、模式、top_k、scope、命中數、top relevance、skip flag、latency）。
 - **記憶維護（手動）**：`consolidation`（`Summarizer` trait 注入，預設機械串接、cli 注入 opencode 真摘要）把零碎記憶聚合成 `Summary`；`prune` 安全刪除已摘要或低價值記憶；`markdown` 雙持久化（`WUKONG_MD_DIR` 開啟、per-scope 單向鏡像）；`snapshot` 健康快照。詳見 `wukong memory <op>`（見 [CLI 參考](cli-reference.md)）。
+- **整併用的模型**（2026-11-30，#48）：自動整理、排程的整併工作與 `wukong memory consolidate` 的摘要請求都用設定的預設模型；沒設定時由 OpenCode 的預設模型處理。`wukong-schedulerd` 每次自動整理前重讀設定檔，讀不到就跳過那一輪、記憶保持原狀。
 
 ## 記憶服務（選用）
 
