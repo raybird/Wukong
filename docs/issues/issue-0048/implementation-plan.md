@@ -35,35 +35,39 @@
 
 ### 步驟 2 — 摘要請求帶模型
 
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-11-30）
 - 驗收：SCN-001～SCN-004、SCN-007、SCN-008
 - 相依：步驟 1
 - 產出：summarize.rs、maintenance.rs、executor.rs、cli main.rs 與呼叫端的修改和測試。
 - 完成判準：各路徑先有因「請求沒帶模型」而失敗的測試，修改後通過；沒設定時請求不帶模型；既有的空白摘要與整併失敗保留來源的測試照常通過。
+- 證據：紅燈（2026-11-30，只接上參數、不使用模型時）`cargo test --locked -p wukong-gateway -p wukong-runtime -p wukong-scheduler -p wukong-schedulerd -p wukong-cli --no-fail-fast` exit 101：`summarizer_request_carries_the_model_as_given`、`consolidation_requests_use_the_given_model`、`maintenance_consolidate_job_uses_the_default_model`、`manual_consolidation_uses_the_default_model` 因收到 None 失敗；SCN-004、SCN-008 的對照測試通過（既有行為）。實作後同一組命令 exit 0，430 通過、0 失敗、10 忽略。commit `ad729f6`。重構檢查：無可改善項目。
 
 ### 步驟 3 — schedulerd 整理前重讀設定
 
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-11-30）
 - 驗收：SCN-005、SCN-006
 - 相依：步驟 2
 - 產出：schedulerd 的修改和測試。
 - 完成判準：改設定後下一次整理帶新模型；設定檔損壞時不呼叫 backend、記憶不變、過期 live event 仍清除，修好後恢復；先紅後綠。
+- 證據：紅燈（同上一次執行）`maintenance_reads_the_default_model_before_each_pass` 收到的模型清單是空的、`maintenance_is_skipped_while_settings_are_broken` 仍呼叫了 agent；實作後兩者通過（同一次綠燈執行）。commit `ad729f6`。
 
 ### 步驟 4 — 隔離環境綠燈
 
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-11-30）
 - 驗收：SCN-001～SCN-006
 - 相依：步驟 3
 - 產出：步驟 1 的腳本對修改後版本的結果紀錄。
 - 完成判準：三條整併路徑讓假模型收到 Wukong 預設模型；沒設定時收到 OpenCode 預設模型；常駐 schedulerd 改設定後收到新模型；設定檔損壞時假模型沒收到摘要請求且記憶筆數不變。
+- 證據：[isolated-check.md](./isolated-check.md)「修改後」：9/9 PASS。
 
 ### 步驟 5 — 文件與交付檢查
 
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-11-30）
 - 驗收：全部
 - 相依：步驟 3
 - 產出：CHANGELOG `[Unreleased]`、docs/memory.md、AGENTS.md 中受影響的段落；CI 三道檢查紀錄。
 - 完成判準：`cargo fmt --all -- --check`、`cargo clippy --all-targets --locked -- -D warnings`、`cargo test --workspace --locked` 全部通過。
+- 證據（2026-11-30，工作區內容即 commit `ad729f6`）：`cargo fmt --all -- --check` 通過；`cargo clippy --all-targets --locked -- -D warnings` 無警告；`cargo test --workspace --locked --no-fail-fast` exit 0，791 通過、0 失敗、14 忽略。CHANGELOG、docs/memory.md、AGENTS.md 已更新。未改 compose、Dockerfile、entrypoint、installer，所以沒有跑對應的腳本測試。
 
 ## 測試策略
 
@@ -81,6 +85,8 @@
 
 ## 檢查清單
 
-- [ ] 修改符號前跑 GitNexus impact，提交前跑 detect_changes
-- [ ] 不碰正式部署 RunWuKong
-- [ ] 隔離驗證只用合成資料
+- [x] 修改符號前跑 GitNexus impact，提交前跑 detect_changes
+- [x] 不碰正式部署 RunWuKong
+- [x] 隔離驗證只用合成資料
+
+GitNexus（2026-11-30）：`memory_consolidate`、`memory_auto_maintenance` impact 為 HIGH（直接呼叫端 executor、schedulerd 自動整理與測試；CLI 呼叫端由文字搜尋補上），`run_memory_maintenance` 為 LOW；提交前 detect_changes 為 high，受影響流程限於記憶整理與其測試。
