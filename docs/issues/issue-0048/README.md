@@ -10,6 +10,10 @@
 
 平台 issue：<https://github.com/raybird/Wukong/issues/48>。內文原列的「部署驗收」依 2026-11-30 第 3 題改為隔離容器驗收；內文寫的分級 Small 依 project.md「規模判定」改判 Medium（跨多個 crate、沿既有相依方向、沒有 schema 變更）。
 
+## 現況
+
+**現行 review**: review-605d448.md
+
 ## 關鍵差異
 
 | 項目 | 變更前 | 變更後 |
