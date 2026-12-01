@@ -100,6 +100,14 @@ installer 會從 GitHub Release 下載並驗證 `SHA256SUMS`、`release-manifest
 curl -fsSL https://raw.githubusercontent.com/raybird/Wukong/main/scripts/install.sh | bash -s -- --mode docker --upgrade
 ```
 
+> [!IMPORTANT]
+> 目前版本（`.wukong-release` 的 `productTag`）是 v0.25.x 或更早時，不要直接升到最新版：先指定升到 v0.26.0，確認 `opencode-state` 已備份，再執行上面的指令升到最新版。installer 依目標版本的 compatibility metadata 決定要不要備份，只有 v0.26.0 會在 OpenCode V2 就地遷移 `opencode.db` 前備份 `opencode-state`；直接跳到 v0.26.1 以後的版本會略過這份備份，之後升級失敗或要退回舊版時，沒有遷移前的資料可還原（2026-12-01 補充）。
+>
+> ```bash
+> curl -fsSL https://raw.githubusercontent.com/raybird/Wukong/main/scripts/install.sh | bash -s -- --mode docker --upgrade --version v0.26.0
+> ls -l .wukong-backups/*/volumes/opencode-state.tar   # 應看到這次升級建立的備份
+> ```
+
 `--upgrade` 會先比對目標 release、`.wukong-release` 與目前的 Compose image 設定；已是相同版本時會直接結束，不呼叫 Docker。需要重新部署相同版本時可加上 `--force`。
 
 目標 release 的 compatibility metadata（`data-compatibility.json` 的 `backupRequired`）要求備份時，installer 會在換上新版檔案之前先停止所有服務，把 `affectedState` 列出的 volume 打包到 `.wukong-backups/<前一版>-<時間>/volumes/<名稱>.tar`，位置記在 `.wukong-release` 的 `stateBackups`。2026-11-25 起換用 OpenCode V2 的版本會這樣備份 `opencode-state`（V2 第一次啟動時會就地遷移裡面的 `opencode.db`，issue-0044）。備份裡有 provider 憑證（`auth.json`）與完整對話，所以 `.wukong-backups/` 設為 0700、tar 設為 0600，舊版建立的目錄也會收緊；installer 建立或改寫 `.env` 時同樣設為 0600。備份失敗時 installer 會重新啟動原本的服務並中止，部署維持原版。

@@ -111,6 +111,14 @@ curl -fsSL https://raw.githubusercontent.com/raybird/Wukong/main/scripts/install
 curl -fsSL https://raw.githubusercontent.com/raybird/Wukong/main/scripts/install.sh | bash -s -- --mode docker --upgrade
 ```
 
+> [!IMPORTANT]
+> 目前版本（`.wukong-release` 的 `productTag`）是 v0.25.x 或更早時，不要直接升到最新版：先指定升到 v0.26.0，確認 `opencode-state` 已備份，再執行上面的指令升到最新版。installer 依目標版本的 compatibility metadata 決定要不要備份，只有 v0.26.0 會在 OpenCode V2 就地遷移 `opencode.db` 前備份 `opencode-state`；直接跳到 v0.26.1 以後的版本會略過這份備份，之後升級失敗或要退回舊版時，沒有遷移前的資料可還原（2026-12-01 補充）。
+>
+> ```bash
+> curl -fsSL https://raw.githubusercontent.com/raybird/Wukong/main/scripts/install.sh | bash -s -- --mode docker --upgrade --version v0.26.0
+> ls -l .wukong-backups/*/volumes/opencode-state.tar   # 應看到這次升級建立的備份
+> ```
+
 Binary 安裝可用 `--mode binary --upgrade` 保留既有元件、設定與 workspace 升級；加上 `--with-schedulerd` 可在 Linux 明確安裝 Scheduler user service，`--rollback` 可回復最後一個已驗證 transaction。Docker installer 驗證 release checksum、manifest 與 GHCR image digest，且不會移除 volumes；stable promotion 必須附上已提交的 RC rehearsal evidence。
 
 基本使用：
