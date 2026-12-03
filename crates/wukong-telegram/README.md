@@ -24,6 +24,8 @@ cargo run -p wukong-telegram
 | `WUKONG_AGENT_CMD` | 底層 agent 指令 | `opencode run` |
 | `WUKONG_MD_DIR` | 設定後每次 remember 同步鏡像 markdown | 未設則不寫 |
 | `WUKONG_EMBED` | 設 `1` 啟用語意層(需 build `--features embed`) | off |
+| `WUKONG_SETTINGS_FILE` | 設定檔(預設模型等)位置 | `/data/settings.json` |
+| `WUKONG_AGENT_SERVER_URL` / `_FILE_MODE` / `_WORKSPACE` | 改用既有 OpenCode server 與附件模式,見 [docker.md](../../docs/docker.md) | 空(按需本機) |
 
 ## 行為
 
@@ -31,11 +33,12 @@ cargo run -p wukong-telegram
 - **記憶 scope**:每個 chat → `user:tg-<chat_id>`(依階層 fallback 自動含 `global`)。
 - **進度呈現(單泡泡)**:收到訊息先發一個「🐵 收到,思考中…」狀態泡泡;處理期間每 ~4 秒補送 `typing`(opencode 慢且不吐 token,Telegram typing 僅約 5 秒);悟空派工給 subagent 時**原地 edit** 該泡泡為「🐵 悟空·<role> 思考中…」（2026-11-26 起，#45），subagent 都回報後改回「🐵 思考中…」（2026-11-27 起）;完成後**刪除狀態泡泡**,再發答案。
 - **Markdown 渲染**:答案經 `wukong-render` 轉成 Telegram HTML(`parse_mode=HTML`)——粗體/斜體/行內 code/code block(`<pre>`)/連結/清單/引用正確顯示,**表格降級為等寬 `<pre>`**,超過 4096 字自動分段。
+- **私人聊天草稿、上傳附件、回傳產物、權限按鈕**:見 [各進入點 — Telegram bot](../../docs/entrypoints.md#telegram-bot選用)。
 - **錯誤**:單則訊息失敗 → 回 `⚠️ 處理失敗` 並續跑,bot 不崩;getUpdates 網路錯誤 → 退避重試。
 
 ## Slash 指令(可擴充接縫)
 
-`classify_message` 把 `/指令` 與一般訊息分流(仿 `wukong-cli` 的 REPL `classify_line`)。**v1 對任何 `/指令` 回「尚未支援」**;未來新增 `/reset`(重啟 session)、`/compact`(壓縮 context)、`/model`(切換模型)等,只需在 `dispatch::handle_message` 的 `Command` 分支加 match 臂,改動侷限一處。
+`classify_message` 把 `/指令` 與一般訊息分流(仿 `wukong-cli` 的 REPL `classify_line`)。`/new`、`/compact`、`/providers`、`/models`、`/set_models` 交給 `wukong-cli` 的 `parse_session_command`／`run_session_command` 執行,與 CLI、Web 共用;其他 `/指令` 回「指令 /<名稱> 尚未支援」。新增指令改 `wukong-cli` 的 `command` 模組,三個入口一起生效。
 
 ## 測試
 
@@ -43,8 +46,8 @@ cargo run -p wukong-telegram
 
 ## 非目標
 
-webhook、行內鍵盤/按鈕/多媒體、訊息 4096 字切分、Web Console(F2 另開)。
+webhook、Web Console(由 `wukong-web` 提供)。
 
-依賴方向:`wukong-telegram → { wukong-cli, wukong-memory, wukong-gateway, wukong-tg-client }`(單向,進入點層)。Telegram 傳輸層(Bot API client、`parse`/`scope` 純函式、`MockTgClient`)已抽到零內部依賴的 `wukong-tg-client`,由本 crate `pub use` 轉出(`crate::client`/`crate::parse`/`crate::error` 路徑不變),並與 `wukong-schedulerd` 共用。
+依賴方向:`wukong-telegram → { wukong-cli, wukong-runtime, wukong-memory, wukong-gateway, wukong-orchestrator, wukong-render, wukong-settings, wukong-tg-client, wukong-chat-history }`(單向,進入點層)。Telegram 傳輸層(Bot API client、`parse`/`scope` 純函式、`MockTgClient`)已抽到零內部依賴的 `wukong-tg-client`,由本 crate `pub use` 轉出(`crate::client`/`crate::parse`/`crate::error` 路徑不變),並與 `wukong-schedulerd` 共用。
 
 詳見 [`docs/superpowers/specs/2026-06-07-telegram-bot-design.md`](../../docs/superpowers/specs/2026-06-07-telegram-bot-design.md)。

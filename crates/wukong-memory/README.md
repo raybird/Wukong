@@ -39,6 +39,7 @@ let stats = mem.stats().await?;
 | `Keyword` | FTS5 `MATCH` + BM25 |
 | `Tree` | 依 scope 階層取近期記憶 |
 | `Hybrid`（預設） | 合併詞彙＋近期＋語意，依綜合分重排 |
+| `Relevant` | 只取詞彙與語意命中，不含近期來源，語意命中須達相似度門檻；回合（`run_turn`）用這個，因為近期對話已由 session 接續 |
 
 綜合分：`α·正規化BM25 + δ·語意相似 + β·時間衰減(90天半衰期) + γ·importance`，常被召回者加成。
 過短／全停用詞的查詢由 adaptive gate 直接略過；CJK 查詢使用字元權重，短中文關鍵詞可召回，低資訊量回覆會跳過。
@@ -66,9 +67,9 @@ let mem = Memory::open("sqlite://./memory.db").await?
 mem.backfill_embeddings().await?; // 直接補齊（with_embedder 也會背景補齊）
 ```
 
-## 記憶維護（手動）
+## 記憶維護
 
-記憶量變大後保持精簡、可觀測、可人工檢視。皆由上層手動觸發（不自動排程）。
+記憶量變大後保持精簡、可觀測、可人工檢視。本 crate 只提供操作，由上層觸發：`wukong memory` 子命令手動執行，`wukong-schedulerd` 定期對候選數達門檻的 scope 自動 consolidation。
 
 - **Consolidation**：`Summarizer` trait（比照 `Embedder` 注入模式）把零碎 `event`/`note` 聚合成 `Summary`。預設 `ConcatSummarizer`（機械串接、零依賴）；cli/gateway 層注入 `OpencodeSummarizer` 做真摘要。同 `session_id` 一批，其餘依時間每 `batch_size`（預設 20）一批；來源列標記 `consolidated_into`。`plan_consolidation` 提供 dry-run。
 - **Prune**：刪除「已被摘要」(`consolidated_into IS NOT NULL`) 或「老舊 + `recall_count=0` + 低重要度」的 `event`/`note`；`Decision`/`Skill`/`Summary` 永不刪。`PrunePolicy` 預設 30 天 / importance < 0.5。`plan_prune` 提供 dry-run。刪除經 `AFTER DELETE` 觸發器同步 FTS5 索引。

@@ -11,8 +11,10 @@
 | `--db <URL>` | 記憶資料庫位置 | `$HOME/.wukong/memory.db` |
 | `--agent-cmd <CMD>` | agent 指令（空白分隔） | `opencode run` |
 | `--no-stream` | 關閉活動渲染，純文字一次輸出 | off（預設串流） |
+| `--no-thinking` | 不帶入、不顯示模型的思考過程 | off（預設顯示） |
+| `--new` | 這個回合之前先清掉該 scope 的 session，開新對話 | off |
 
-環境變數：`WUKONG_MEMORY_DB`、`WUKONG_AGENT_CMD`、`WUKONG_STREAM`（設 `0` 等同 `--no-stream`）、`WUKONG_MD_DIR`（設定後每次 remember 同步把記憶鏡像成 per-scope markdown）、`WUKONG_BIN`（「排程能力」說明裡使用的 `wukong` 指令路徑，預設 `wukong`）。
+環境變數：`WUKONG_MEMORY_DB`、`WUKONG_AGENT_CMD`、`WUKONG_STREAM`（設 `0` 等同 `--no-stream`）、`WUKONG_THINKING`（設 `0` 等同 `--no-thinking`）、`WUKONG_MD_DIR`（設定後每次 remember 同步把記憶鏡像成 per-scope markdown）、`WUKONG_BIN`（「排程能力」說明裡使用的 `wukong` 指令路徑，預設 `wukong`）。
 
 ## 使用範例
 
@@ -20,7 +22,7 @@
 # 互動 REPL（無參數）：多輪對話、session 接續、記憶持續累積
 wukong
 #   悟空 › 你好
-#   🐵 悟空·oracle
+#   🐵 悟空·oracle   （悟空派工時才出現）
 #   ...（/exit、/quit 或 Ctrl-D 離開；/scope <x> 切換 scope）
 
 # 基本：問一句（預設驅動 `opencode run`）
@@ -68,12 +70,14 @@ wukong-schedulerd
 
 > **活動渲染**：預設開啟，execute 以 `opencode run --format json` 即時呈現——文字到 stdout、工具活動（`▸ 使用工具 …`）到 stderr。`--no-stream` / `WUKONG_STREAM=0` 退回純文字。（opencode 目前不吐逐 token，故顆粒度為片段／步驟級而非逐字。）
 
-每次執行會在 stderr 顯示這回合化身的角色，例如：
+悟空把工作派給 subagent 時，stderr 會印出被派出的角色，例如：
 
 ```
 🐵 悟空·fixer
 <agent 的回答…>
 ```
+
+悟空自己回答時不印角色行（2026-11-26 起，#45）。
 
 ## 記憶維護子命令
 
@@ -111,7 +115,7 @@ wukong-schedulerd
 排程語意：
 
 - Cron 使用 5 欄格式：`minute hour day-of-month month day-of-week`。
-- V1 以 UTC 評估 cron，避免容器與 host timezone 不一致。
+- 以 UTC 評估 cron，避免容器與 host timezone 不一致。
 - 多個 daemon 同時執行時會用 DB lease claim job，避免同一輪 due job 被重複執行。回合執行中會持續續租，執行時間超過 `--lease-secs` 也不會被另一個 daemon 或 `trigger` 重複執行；同一次掃描取得、還在排隊的 job，輪到時會先確認 lease 還在自己手上，等待期間已被別人取得執行，或被停用、重新啟用、刪除的就跳過。執行的行程中止後就不再續租，lease 照原本的時間到期。
 - 執行中的 run 訊息是進度，例如 `進行中：悟空·fixer，已執行 312 秒`，換階段時更新，之後至少每 30 秒更新一次；結束時改成最終結果。回合一開始是「悟空」（primary agent 在處理），派工給 subagent 後顯示最近派出、還沒回報的那一個，subagent 都回報後回到「悟空」（2026-11-26，#45；回報後回到悟空自 2026-11-27 起）。Turn 回合失敗時，訊息開頭標出失敗的階段，例如 `悟空·fixer 失敗，已執行 1203 秒：<原錯誤>`。
 - Turn job 的 `--scope` 是擁有者：Telegram 回送與聊天紀錄依它決定。回合本身的記憶、召回與 opencode session 在 `agent:schedule-<job id>`，同一個排程的多次觸發共用、不同排程互不相通，也不讀寫擁有者的記憶。要看排程回報過什麼，用 `schedule runs --id ID`。

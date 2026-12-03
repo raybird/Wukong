@@ -33,7 +33,7 @@ Web Console v1 is a control center, not a memory maintenance console. Memory mut
 1. Open Web Console and confirm the `Chat` tab loads.
 2. Verify the active scope before sending a turn.
 3. Send normal prompts through Chat.
-4. Expand intermediate baton cards when a turn uses multiple roles or skills.
+4. When Wukong dispatches work to a subagent, review its output card (for example 「🔍 悟空·fixer 的產出」).
 5. Use `/new`, `/providers`, `/models`, and `/set_models <model>` only when command-style control is needed.
 6. If a turn behaves unexpectedly, inspect System diagnostics and recent Memory recall results before changing settings.
 
@@ -82,7 +82,7 @@ Web Console v1 is a control center, not a memory maintenance console. Memory mut
 Use this checklist before calling Web Console v1 ready in a local environment:
 
 - Chat tab loads and can send a prompt.
-- Intermediate baton cards render when a multi-role turn occurs.
+- A subagent output card renders when a turn dispatches work to a subagent.
 - Memory tab loads on empty and populated databases.
 - Memory records can be filtered by scope or kind.
 - Recall preview returns hits for a meaningful query.

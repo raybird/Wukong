@@ -6,7 +6,6 @@
 <p align="center">
   <img alt="lang" src="https://img.shields.io/badge/lang-Rust-orange">
   <img alt="status" src="https://img.shields.io/badge/status-v1%20四柱完成-brightgreen">
-  <img alt="tests" src="https://img.shields.io/badge/tests-444%20passing-blue">
 </p>
 
 ---
@@ -18,7 +17,7 @@
 
 它把三個概念融成一個 `wukong` 指令：
 
-> 你問一句 → 助手**回想**相關記憶 → **判斷**該用哪個專家角色 → 以**孫悟空人格 + 角色 + 記憶**驅動底層 AI agent → 回答 → 把這一回合**記下來**。
+> 你問一句 → 助手**回想**相關記憶 → 交給 OpenCode V2 的 primary agent **悟空**（孫悟空人格）→ 悟空**自己回答**，或把改檔、跑測試這類工作**派給專家分身**（subagent）→ 回答 → 把這一回合**記下來**。
 
 跨對話的連續性由記憶層承載，且**依工作目錄自動分專案**隔離。
 
@@ -44,7 +43,7 @@
         └── remember ───────────►  wukong-memory   (本我)
 ```
 
-依賴方向（單向、無循環）：`wukong-cli → { runtime, gateway, memory }`，`runtime → { gateway, memory, orchestrator, skills }`，`gateway → memory`。
+依賴方向（單向、無循環）：`wukong-cli → { runtime, gateway, memory, scheduler, settings }`，`runtime → { gateway, memory, orchestrator, skills }`，`gateway → memory`；`orchestrator`、`skills` 沒有內部依賴。
 
 ### 一回合的資料流
 
@@ -79,7 +78,7 @@ sequenceDiagram
     deactivate CLI
 ```
 
-> 2026-11-26（#45）起每回合只呼叫一次 primary agent `wukong`，不再另跑規劃；規劃、技能與壓縮交給 OpenCode V2。各 crate 另有自己的 README。
+> 2026-11-26（#45）起每回合只呼叫一次 primary agent `wukong`，不再另跑規劃；規劃、技能與壓縮交給 OpenCode V2。
 
 ### 派工與 session
 
@@ -134,12 +133,14 @@ wukong "幫我重構這個函式"
 wukong --scope "global" "記住：我偏好 4 空格縮排"
 ```
 
-每次執行會在 stderr 顯示這回合化身的角色，例如：
+悟空把工作派給 subagent 時，stderr 會印出被派出的角色，例如：
 
 ```
 🐵 悟空·fixer
 <agent 的回答…>
 ```
+
+悟空自己回答時不印角色行。
 
 完整參數、記憶維護與排程子命令請見 [CLI 參考](docs/cli-reference.md)。
 
@@ -155,7 +156,7 @@ wukong --scope "global" "記住：我偏好 4 空格縮排"
 | 記憶模型 | [docs/memory.md](docs/memory.md) | 混合計分公式、語意向量召回、scope 階層、`wukong-memoryd` HTTP API |
 | 進入點 | [docs/entrypoints.md](docs/entrypoints.md) | opencode session 控制、Telegram bot、Web Console、Chat control commands、執行緒隔離 |
 
-各 crate 另有自己的 README（見下方專案結構），`docs/superpowers/` 收錄各模組詳細設計規格書與開發計畫。
+部分 crate 另有自己的 README（`crates/<crate>/README.md`），`docs/superpowers/` 收錄各模組詳細設計規格書與開發計畫。
 
 ---
 
@@ -173,8 +174,9 @@ wukong/
 │   ├── wukong-settings/            # 專案設定檔管理（lib）
 │   ├── wukong-scheduler/           # 任務排程核心（lib）
 │   ├── wukong-schedulerd/          # 任務排程守護行程（bin）
-│   ├── wukong-runtime/             # 悟空執行時期：串聯記憶與協作鏈（lib）
+│   ├── wukong-runtime/             # 悟空執行時期：一回合的流程、session、agent 定義與技能寫入工作區（lib）
 │   ├── wukong-cli/                 # 柱4：統一 CLI 進入點（lib + bin wukong）
+│   ├── wukong-chat-history/        # 共享聊天歷史與附件儲存（lib，Web／Telegram 共用）
 │   ├── wukong-render/              # 渲染層：markdown → HTML/Telegram HTML（lib）
 │   ├── wukong-tg-client/           # Telegram 傳輸層：Bot API client + scope 解析（lib，bot/daemon 共用）
 │   ├── wukong-telegram/            # 進入點：Telegram bot（lib + bin wukong-telegram）

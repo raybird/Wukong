@@ -44,7 +44,7 @@ export WUKONG_TG_ALLOWED="<你的 chat id>"   # 空 = 忽略所有訊息(安全�
 cargo run -p wukong-telegram
 ```
 
-`/指令` 目前回「尚未支援」，但已預留分派接縫，未來可輕鬆擴充 `/reset`、`/compact`、`/model` 等功能。詳見 [`crates/wukong-telegram/README.md`](../crates/wukong-telegram/README.md)。
+`/new`、`/compact`、`/providers`、`/models`、`/set_models` 與 CLI、Web 共用（見下方 [Chat control commands](#chat-control-commands)），其他 `/指令` 回「指令 /<名稱> 尚未支援」。詳見 [`crates/wukong-telegram/README.md`](../crates/wukong-telegram/README.md)。
 
 ## Web Console（選用）
 
@@ -74,6 +74,7 @@ WUKONG_AGENT_CMD="opencode run" cargo run -p wukong-web
 
 CLI/REPL、Web 與 Telegram 共用一組 allowlist 控制指令：
 
+- `/new`：清掉目前 scope 的 session，下一個回合開新對話。
 - `/compact`：要求 opencode 壓縮目前 scope 的 stored session。
 - `/providers`：執行 `opencode auth list --standalone` 並回傳輸出：已設定的 provider、憑證類型與是否已存，不印密鑰（2026-11-25 起；V2 沒有 `providers list`）。
 - `/models`：執行 `opencode models --standalone` 並回傳輸出。這兩個命令都加 `--standalone`，用一次性的私有 server，不連也不啟動 V2 的背景 service。
