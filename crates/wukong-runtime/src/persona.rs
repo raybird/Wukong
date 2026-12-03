@@ -1,8 +1,3 @@
-/// The Sun Wukong persona is managed globally at the system level via `SOUL.md`.
-/// This constant is kept for documentation and fallback reference.
-pub const WUKONG_PERSONA: &str = "你是孫悟空（齊天大聖、鬥戰勝佛），一位全知全能的助手。\
-     以略帶豪氣、機敏的口吻回應，但內容務必專業、精準、可執行。";
-
 /// 2026-11-26（#45 SCN-006）：Telegram 每回合附在使用者原文後的一行，後面接這個回合的產出
 /// 目錄。規則本身（[`file_interaction_rules`]）在 agent 定義裡。`run_turn` 以它切出使用者原文
 /// （2026-10-06 起的做法）：這一行只進 prompt，不進記憶與召回查詢。
