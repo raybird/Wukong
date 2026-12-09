@@ -1,5 +1,10 @@
 # syntax=docker/dockerfile:1
 ARG BASE_IMAGE
+# Node comes from the official image, not from apt: bookworm ships Node 18, and the
+# Memoria overlay (2.0.0+) needs node:sqlite with FTS5, i.e. Node 22.16 or later
+# (issue-0051). Pinned by digest in release/runtime-inputs.env, like BASE_IMAGE.
+ARG NODE_IMAGE
+FROM ${NODE_IMAGE} AS node
 FROM ${BASE_IMAGE}
 
 ARG PRODUCT_TAG
@@ -22,8 +27,14 @@ RUN sed -i \
       /etc/apt/sources.list.d/debian.sources && \
     printf 'Acquire::Check-Valid-Until "false";\n' > /etc/apt/apt.conf.d/99snapshot && \
     apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl git gh gosu nodejs npm python3 python3-pip pipx ripgrep fzf tzdata && \
+    ca-certificates curl git gh gosu python3 python3-pip pipx ripgrep fzf tzdata && \
     rm -rf /var/lib/apt/lists/*
+
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --from=node /usr/local/include/node /usr/local/include/node
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 COPY release/package.json release/package-lock.json /opt/wukong-release/
 RUN cd /opt/wukong-release && npm ci --omit=dev && \

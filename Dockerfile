@@ -6,6 +6,12 @@
 ARG VERSION=v0.17.1
 ARG TARGET=x86_64-unknown-linux-musl
 ARG REPO=raybird/Wukong
+# Node comes from the official image, not from apt (bookworm ships 18; the Memoria
+# overlay needs 22.16+, issue-0051). Keep this default equal to NODE_IMAGE in
+# release/runtime-inputs.env — scripts/test-docker-runtime.sh checks it.
+ARG NODE_IMAGE=node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+FROM ${NODE_IMAGE} AS node
+
 FROM debian:bookworm-slim AS downloader
 
 ARG VERSION
@@ -36,12 +42,18 @@ FROM debian:bookworm-slim
 # pass --build-arg OPENCODE_VERSION=X.Y.Z only to try another 2.x release.
 ARG OPENCODE_VERSION=2.3.2
 
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --from=node /usr/local/include/node /usr/local/include/node
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
 # Install runtime deps + gosu + opencode npm package (pinned via OPENCODE_VERSION)
 # tzdata is required for TZ to resolve: without it the container silently stays on
 # UTC, which would put the opencode idle-restart window (a local-time range) hours
 # away from where the operator thinks it is.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl git gh gosu nodejs npm python3 python3-pip pipx ripgrep fzf tzdata && \
+    ca-certificates curl git gh gosu python3 python3-pip pipx ripgrep fzf tzdata && \
     npm install -g "@opencode/cli@${OPENCODE_VERSION}" && \
     opencode --version && \
     rm -rf /var/lib/apt/lists/* /root/.npm

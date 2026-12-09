@@ -24,6 +24,8 @@ check_pins() {
   # shellcheck disable=SC1090
   source "$runtime_inputs"
   [[ "${BASE_IMAGE:-}" =~ ^debian:bookworm-slim@sha256:[0-9a-f]{64}$ ]] || fail "BASE_IMAGE must use a sha256 digest"
+  # issue-0051：Node 不再來自 bookworm 的 apt（那是 18），改從官方映像複製，所以它也要釘 digest。
+  [[ "${NODE_IMAGE:-}" =~ ^node:[0-9]+-bookworm-slim@sha256:[0-9a-f]{64}$ ]] || fail "NODE_IMAGE must be node:{major}-bookworm-slim with a sha256 digest"
   [[ "${DEBIAN_SNAPSHOT:-}" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || fail "DEBIAN_SNAPSHOT must be immutable"
   [[ "${OPENCODE_VERSION:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "OPENCODE_VERSION must be exact"
   [[ "${OPENCODE_INTEGRITY:-}" =~ ^sha512- ]] || fail "OPENCODE_INTEGRITY must be an npm integrity value"
@@ -43,6 +45,10 @@ check_static() {
   require_text 'DEBIAN_SNAPSHOT' "$dockerfile"
   require_text 'snapshot.debian.org' "$dockerfile"
   require_text 'npm ci --omit=dev' "$dockerfile"
+  require_text 'FROM ${NODE_IMAGE} AS node' "$dockerfile"
+  require_text 'COPY --from=node /usr/local/bin/node' "$dockerfile"
+  ! grep -Eq '^[^#]*apt-get install[^#]*[[:space:]](nodejs|npm)([[:space:]]|$)' "$dockerfile" ||
+    fail "release image must take node and npm from NODE_IMAGE, not from apt"
   require_text 'AGENT_REACH_ARCHIVE_SHA256' "$dockerfile"
   require_text 'org.opencontainers.image.source="https://github.com/raybird/Wukong"' "$dockerfile"
   require_text 'COPY scripts/docker-entrypoint.sh' "$dockerfile"
@@ -60,6 +66,7 @@ check_registry_contract() {
   require_text 'regctl image copy' "$workflow"
   require_text 'regctl image copy "$image@$expected" "$image:$tag"' "$workflow"
   require_text 'musl-binaries' "$workflow"
+  require_text '--build-arg NODE_IMAGE="$NODE_IMAGE"' "$workflow"
 
   # The image must be opened and inspected before a public tag points at it.
   # Order matters: verifying after attach_immutable would mean a broken image is
@@ -95,7 +102,8 @@ check_context() {
   require_file "$workflow"
 
   # All COPY sources = every arg between "COPY" and the destination, minus flags.
-  sources="$(awk '/^COPY / { for (i = 2; i < NF; i++) if ($i !~ /^--/) print $i }' "$dockerfile")"
+  # COPY --from reads another build stage, not the context, so it is skipped.
+  sources="$(awk '/^COPY / && !/--from=/ { for (i = 2; i < NF; i++) if ($i !~ /^--/) print $i }' "$dockerfile")"
   [[ -n "$sources" ]] || fail "no COPY sources parsed from $dockerfile"
 
   while IFS= read -r source; do

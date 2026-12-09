@@ -26,6 +26,8 @@ Memoria 2.0.0（2026-12-09 發布）改用 Node 內建的 `node:sqlite`，拿掉
 - `Dockerfile.release` - 發版映像改用 Node 24，不再從 apt 裝 nodejs、npm
 - `release/runtime-inputs.env` - 新增官方 Node 映像的 digest
 - `.github/workflows/release.yml` - 把 Node 映像 digest 傳進建置
+- `scripts/generate-release-manifest.sh` - manifest 的 runtime inputs 多一個 `NODE_IMAGE`
+- `scripts/test-docker-runtime.sh` - 兩個 Dockerfile 的 Node 來源與 digest 一致
 - `scripts/test-release-image.sh`、`scripts/test-release-manifest.sh` - 新 runtime input 的格式檢查
 
 ### Memoria overlay

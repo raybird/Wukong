@@ -161,7 +161,7 @@ jobs:
           created="$(git show -s --format=%cI "$COMMIT")"
           docker buildx build --platform linux/amd64 --push --metadata-file metadata.json \
             --file release-context/Dockerfile.release --tag "$image:build-$COMMIT" \
-            --build-arg BASE_IMAGE="$BASE_IMAGE" --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
+            --build-arg BASE_IMAGE="$BASE_IMAGE" --build-arg NODE_IMAGE="$NODE_IMAGE" --build-arg DEBIAN_SNAPSHOT="$DEBIAN_SNAPSHOT" \
             --build-arg OPENCODE_VERSION="$OPENCODE_VERSION" --build-arg AGENT_REACH_REF="$AGENT_REACH_REF" \
             --build-arg AGENT_REACH_ARCHIVE_SHA256="$AGENT_REACH_ARCHIVE_SHA256" --build-arg PRODUCT_TAG="$TAG" \
             --build-arg BUILD_ORIGIN_TAG="$TAG" --build-arg REVISION="$COMMIT" \

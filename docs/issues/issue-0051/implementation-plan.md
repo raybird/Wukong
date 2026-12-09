@@ -40,19 +40,25 @@
 
 ### 步驟 2 — 發版映像改用 Node 24
 
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-09）
 - 驗收：SCN-001、SCN-002
 - 相依：步驟 1
-- 產出：`Dockerfile.release`、`release/runtime-inputs.env`、`.github/workflows/release.yml`、`scripts/test-release-image.sh`、`scripts/test-release-manifest.sh`。
+- 產出：`Dockerfile.release`、`release/runtime-inputs.env`、`.github/workflows/release.yml`、`scripts/generate-release-manifest.sh`、`scripts/test-release-image.sh`、`scripts/test-release-manifest.sh`。`generate-release-manifest.sh` 是實作時補上的：它要求 runtime inputs 的鍵完全相符，只加 `NODE_IMAGE` 會讓 CI 產生 manifest 時失敗。
 - 完成判準：先讓 `scripts/test-release-image.sh` 因缺少 `NODE_IMAGE` 而失敗，加上之後通過，並且拒絕非 sha256 的寫法；以 release.yml 的同一組建置參數在本機建置的映像，`node --version` 是 v24，`dpkg -l nodejs npm` 查不到，`scripts/test-opencode-baseline.sh` 通過；`bash scripts/test-release-workflow.sh` 與 `bash scripts/test-release-manifest.sh` 通過。
+- 證據：
+  - 紅燈（只改測試時）：`test-release-image.sh pins`、`static` 回 `NODE_IMAGE must be node:{major}-bookworm-slim with a sha256 digest`，`registry` 回缺少 `--build-arg NODE_IMAGE="$NODE_IMAGE"`，`test-release-manifest.sh` 回 `manifest: incomplete runtime inputs`。manifest 測試另加負向案例：沒有 digest 的 `NODE_IMAGE` 必須被拒絕。
+  - 綠燈：`bash scripts/test-release-image.sh`（all）、`test-release-manifest.sh`、`test-release-workflow.sh` 都 exit 0。`check_context` 改為略過 `COPY --from`（它讀的是建置階段，不是 context），否則會把 `/usr/local/bin/node` 當成 repo 檔案檢查而失敗。
+  - 本機依 release.yml 的 context 與同一組 `--build-arg` 建置 `wukong-issue51-release:local`（binary 取自 v0.26.1 映像，只用來填 context）：`node --version` v24.23.0、npm 與 npx 11.21.3、`opencode v2.3.2`，`dpkg -l nodejs npm` 沒有已安裝的套件；`bash scripts/test-opencode-baseline.sh wukong-issue51-release:local` 11 passed、0 failed。
+  - `test-release-image.sh smoke` 目前回 `node major drift: release image has 24, docker-compose.memoria.yml defaults WUKONG_MEMORIA_NODE_MAJOR to 18`，是既有防呆在正常運作；步驟 4 改 overlay 預設後重跑。
 
 ### 步驟 3 — 本機建置的映像改用 Node 24
 
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-09）
 - 驗收：SCN-001
 - 相依：步驟 2
-- 產出：`Dockerfile`。
+- 產出：`Dockerfile`、`scripts/test-docker-runtime.sh`（`Dockerfile` 的 `NODE_IMAGE` 預設值要等於 runtime-inputs.env，兩個 Dockerfile 都不能從 apt 裝 nodejs、npm）。
 - 完成判準：`docker build` 出來的映像 `node --version` 是 v24，`opencode --version` 是 2.3.2。
+- 證據：紅燈（只改測試時）`bash scripts/test-docker-runtime.sh` exit 1：`Dockerfile must default NODE_IMAGE to the digest pinned in release/runtime-inputs.env`；實作後 exit 0。`docker build --build-arg VERSION=v0.26.1 -t wukong-issue51-dev:local .` 成功，映像內 Node v24.23.0、npm 11.21.3、`opencode v2.3.2`，apt 沒有 nodejs、npm。
 
 ### 步驟 4 — overlay 預設與 runtime 識別
 
