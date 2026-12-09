@@ -12,7 +12,7 @@ Memoria 2.0.0（2026-12-09 發布）改用 Node 內建的 `node:sqlite`，拿掉
 
 ## 現況
 
-**現行 review**: review-fdb04bf.md
+**現行 review**: review-9daf23a.md
 
 ## 關鍵差異
 
