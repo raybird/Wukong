@@ -88,3 +88,19 @@
 - 產出：`docs/docker.md`（Node 來源、overlay 預設、runtime 識別、升級前手動備份 memoria-data，向量庫的 -wal 與 -shm 要一起複製）、`docs/installation.md`（升級說明）、`CHANGELOG.md` 的 `[Unreleased]`（Node 18 換成 24、Memoria 預設 2.0.0、agent 自行安裝的 npm 工具會在 Node 24 下執行）。
 - 完成判準：文件裡不再有「bookworm 為 18」或 Memoria 1.28.1 預設的敘述（`grep -rn "bookworm 為 18\|1\.28\.1" docs .env.example docker-compose.memoria.yml` 只剩歷史紀錄）；TBD-2、TBD-3 寫回結論。
 - 證據：docker.md 新增「選用的 Memoria 記憶層」一節（版本限制、Node 配對與 tag、`--version` 不能當配對檢查、停服務後備份 memoria-data），特點清單加 Node 版本；installation.md 升級段落加 Memoria 1.x 的 IMPORTANT；CHANGELOG `[Unreleased]` 加升級注意與兩條 Changed；根目錄 AGENTS.md「關鍵設計細節」加「映像的 Node 與 Memoria overlay」（project.md：新增會踩到的設計事實）。`grep -rn "bookworm 為 18\|bookworm → 18\|1\.28\.1" docs/docker.md docs/installation.md .env.example docker-compose.memoria.yml docker/ scripts/test-memoria-runtime.sh AGENTS.md` 只剩 test-memoria-runtime.sh 的兩處：一處是 2026-08 拉映像問題的歷史註解，一處是 SCN-004 刻意以 1.28.1 建置的檢查。TBD-2、TBD-3 已寫回結論。README.md 的功能總覽沒有提到 Node 或 Memoria overlay，不需要改。不涉及 Rust 程式，CI 的 cargo fmt、clippy、test 不受影響，本次沒有執行。
+
+### 步驟 6 — 處理 review-fdb04bf 的發現
+
+- 狀態：✅ 已完成（2026-12-09）
+- 驗收：SCN-002、SCN-003、SCN-004、SCN-005
+- 相依：步驟 1～5；審查報告 [review-fdb04bf.md](./review-fdb04bf.md)（RETURN TO execute-task）
+- 範圍（2026-12-09 使用者決定，見 README 待確認事項 TBD-4、TBD-5）：M-1 一律拒絕 1.x；M-2、M-3 修正；S-1、S-2 修正；N-1 隨 M-1 一起涵蓋；N-2、N-5 修正；N-3、N-4 不修。
+- 產出：`docker/memoria-runtime/Dockerfile`（Memoria 大版本小於 2 一律拒絕，不看 runtime 自己的 Node；去掉 `v` 前綴後判斷；非數字的 dist-tag 交給 npm）、`docker/memoria-runtime/memoria-vector-sync.sh`（`embedded` 為 0 但 `unchanged` 大於 0 時回報 nothing new，不警告）、`scripts/test-memoria-runtime.sh`（1.x 檢查只認程序輸出行、加 Node 18 + 1.28.1 與 Node 24 + v1.28.1；舊格式標記要重新發佈；重跑同步不警告）、`scripts/test-docker-runtime.sh`（apt 檢查先併接續行，只看 `&&` 之前）、`scripts/test-release-image.sh`（拿掉重複的 apt 檢查）、S-1 的敘述（`.env.example`、`docker-compose.memoria.yml`、runtime Dockerfile 註解、`docs/docker.md`、根目錄 `AGENTS.md`），以及 CHANGELOG、installation.md 補「`WUKONG_MEMORIA_NODE_MAJOR=18` 也一起刪掉」。
+- 完成判準：每項修正先有紅燈或對照組；修改後 Memoria runtime 測試與 docker、發版、installer 腳本全綠。
+- 證據：
+  - 紅燈（runtime 與 vector-sync 尚未修改）`bash scripts/test-memoria-runtime.sh "" wukong-issue51-release:local` exit 1：`re-running vector-sync with nothing new printed a warning`（S-2）、`Memoria 1.28.1 on Node 18 was not refused`（M-1）、`Memoria v1.28.1 on Node 24 was not refused`（N-1）。同一輪的舊格式標記檢查也失敗，原因是測試本身：publish 印兩行，`| grep -q` 提早結束造成 SIGPIPE，pipefail 下整條判失敗；改成先存輸出再比對。N-2 的紅燈基線以舊規則映像取得：`wukong-memoria-runtime:1.28.1` 發佈後把 volume 標記寫成 `1.28.1` 再發佈，輸出 `1.28.1 already published`。
+  - M-2 對照組：複製 runtime 目錄、把檢查改成永不觸發（`-lt 0`），以新判準跑 `MEMORIA_VERSION=1.28.1`、`NODE_MAJOR=24`：判準失敗（建置停在 `gyp ERR! find`，`Set WUKONG_MEMORIA_VERSION` 只出現在 RUN 原文，沒有出現在程序輸出行）。
+  - M-3：把新的 apt 檢查套到 5402047 的兩個 Dockerfile 都抓得到 `nodejs npm`（舊檢查兩個都漏掉）；套到目前的兩個 Dockerfile 都乾淨。第一版併行後的正規式把 `Dockerfile` 裡 `&& npm install -g` 的 npm 也算進去而誤報，改成只看 `&&` 之前。
+  - 綠燈：重建預設 runtime 後 `bash scripts/test-memoria-runtime.sh "" wukong-issue51-release:local` exit 0，21 項全部通過（新增：舊格式標記 `2.0.0` 重新發佈、重跑同步不警告、1.28.1 在 Node 24 與 Node 18 都被拒、v1.28.1 被拒）。`test-docker-runtime.sh`、`test-release-image.sh`（all 與 `smoke wukong-issue51-release:local`）、`test-release-workflow.sh`、`test-release-manifest.sh`、`test-installer-upgrade.sh` 都 exit 0。
+  - 沒有新增資料時的 vector-sync 仍會在 `embedded` 與 `unchanged` 都是 0（或讀不到）時警告，issue-7 的防護不變。
+

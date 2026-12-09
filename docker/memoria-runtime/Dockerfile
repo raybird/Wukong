@@ -7,31 +7,34 @@
 # self-contained runtime into a shared volume, so upgrading is one line in .env
 # (MEMORIA_VERSION) plus `docker compose up -d memoria-runtime`.
 #
-# ⚠ NODE_MAJOR MUST match the Node major in the Wukong image (24, from the
-# node:24-bookworm-slim pinned in release/runtime-inputs.env). Memoria 2.0.0
-# dropped better-sqlite3 for node:sqlite, but the semantic-recall helper still
-# loads native modules (@libsql/client, onnxruntime-node), and Memoria 1.x loads
-# better-sqlite3 through ABI-specific prebuilds. A mismatch fails only at runtime,
-# in the agent's shell, where nobody is watching; `memoria --version` still exits 0
-# — `scripts/test-memoria-runtime.sh` asserts the pairing end-to-end. Do not bump
-# this without running it.
+# ⚠ Keep NODE_MAJOR equal to the Node major in the Wukong image (24, from the
+# node:24-bookworm-slim pinned in release/runtime-inputs.env). Memoria 2.x uses
+# node:sqlite, and its semantic-recall helper's native modules (@libsql/client,
+# onnxruntime-node) are N-API, so a 2.x runtime built for another Node major was
+# measured to work (review-fdb04bf S-1) — but that is not a promise; keep them
+# equal and run `scripts/test-memoria-runtime.sh` after changing either. Memoria
+# 1.x loaded better-sqlite3 through ABI-specific prebuilds, where a mismatch died
+# with NODE_MODULE_VERSION; it is refused below.
 ARG NODE_MAJOR=24
 FROM node:${NODE_MAJOR}-bookworm-slim
 
 ARG MEMORIA_VERSION=2.0.0
 ARG MEMORIA_PKG=@raybird.chen/memoria
 
-# Memoria 1.x pins better-sqlite3 ^11, which has no Node 24 prebuild, and this
-# image has no compiler: the install would die inside node-gyp with a message that
-# never mentions the version (issue-0051 probe.md §4). A deployment that pinned 1.x
-# in .env meets this on its Wukong upgrade, so say what to change.
-RUN node_major="$(node -p 'process.versions.node.split(".")[0]')"; \
-    case "$MEMORIA_VERSION" in \
-      0.*|1.*) if [ "$node_major" -ge 24 ]; then \
-        echo "Memoria $MEMORIA_VERSION cannot run on Node $node_major: Memoria 1.x needs a better-sqlite3 prebuild that Node 24+ does not have." >&2; \
-        echo "Set WUKONG_MEMORIA_VERSION in .env to 2.0.0 or later, or remove it to use the default." >&2; \
-        exit 1; fi ;; \
-    esac
+# Memoria 1.x pins better-sqlite3 ^11, which has no Node 24 prebuild, so it cannot
+# run in the Wukong image. Refuse it whatever Node this runtime is built on: with
+# NODE_MAJOR=18 a 1.x runtime builds fine and then dies with NODE_MODULE_VERSION in
+# the agent's shell (review-fdb04bf M-1); on Node 24 the install dies inside
+# node-gyp with a message that never mentions the version (issue-0051 probe.md §4).
+# A deployment that pinned 1.x in .env meets this on its Wukong upgrade, so say what
+# to change. Non-numeric values (an npm dist-tag) are left to npm.
+RUN major="${MEMORIA_VERSION#v}"; major="${major%%.*}"; \
+    case "$major" in ''|*[!0-9]*) exit 0 ;; esac; \
+    if [ "$major" -lt 2 ]; then \
+      echo "Memoria $MEMORIA_VERSION is not supported: the Wukong image runs Node 24, and Memoria 1.x needs a better-sqlite3 prebuild that Node 24 does not have." >&2; \
+      echo "Set WUKONG_MEMORIA_VERSION in .env to 2.0.0 or later, or remove it to use the default; remove WUKONG_MEMORIA_NODE_MAJOR too if it is set to 18." >&2; \
+      exit 1; \
+    fi
 
 LABEL org.opencontainers.image.title="wukong-memoria-runtime" \
       org.opencontainers.image.description="Memoria CLI + semantic-recall helper, published into a shared volume for Wukong agent containers" \

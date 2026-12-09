@@ -40,9 +40,16 @@ echo "[memoria-vector-sync] 3/3 embed + upsert"
 result="$(node "$PKG_DIR/skills/memoria-vector/vector-ingest.mjs" "${payloads[0]}")"
 echo "$result"
 
-# Verify rather than assume: an ingest that embeds nothing is the exact shape of
-# the issue-7 failure, and it exits 0 either way.
+# Verify rather than assume: an ingest that stores nothing is the exact shape of
+# the issue-7 failure, and it exits 0 either way. Since Memoria 1.37 rows that are
+# already current are skipped and counted as `unchanged`, so a re-run with nothing
+# new is healthy with embedded=0 (review-fdb04bf S-2).
 embedded="$(printf '%s' "$result" | sed -n 's/.*"embedded":[[:space:]]*\([0-9]*\).*/\1/p')"
+unchanged="$(printf '%s' "$result" | sed -n 's/.*"unchanged":[[:space:]]*\([0-9]*\).*/\1/p')"
+if [[ -n "$embedded" && "$embedded" -eq 0 && "${unchanged:-0}" -gt 0 ]]; then
+    echo "[memoria-vector-sync] done: nothing new; $unchanged entities already current in $LIBSQL_URL"
+    exit 0
+fi
 if [[ -z "$embedded" || "$embedded" -eq 0 ]]; then
     echo "[memoria-vector-sync] WARNING: embedded 0 entities — semantic recall will return" >&2
     echo "[memoria-vector-sync] the keyword floor. Check that this MEMORIA_HOME has memories." >&2

@@ -38,6 +38,7 @@ Memoria 2.0.0（2026-12-09 發布）改用 Node 內建的 `node:sqlite`，拿掉
 - `docker-compose.memoria.yml` - 預設版本、Node 大版本與映像 tag
 - `docker/memoria-runtime/Dockerfile` - VERSION 標記帶 Node 大版本、Memoria 1.x 在 Node 24 建置時明確失敗，註解改寫 2.0.0 之後的原生模組
 - `scripts/test-memoria-runtime.sh` - 新 tag 格式、Node 換版後重新發佈、向量庫 WAL 檢查
+- `docker/memoria-runtime/memoria-vector-sync.sh` - 沒有新資料時不誤報警告（review-fdb04bf S-2）
 - `.env.example` - 預設值與說明
 
 ### 文件
@@ -123,6 +124,8 @@ Feature: Wukong 映像使用 Node 24，Memoria overlay 可以使用 2.0.0
 | TBD-1 | Memoria 1.28.1 依賴 better-sqlite3 ^11.8.1，它在 Node 24 下有沒有 prebuild；沒有的話在 node:24-bookworm-slim 裡會需要編譯，可能建置失敗 | 已解決（2026-12-09 步驟 1 探測：沒有 prebuild，退回 node-gyp 後因映像沒有 Python 而建置失敗；1.x 各版都依賴 ^11.8.1，Node 24 只能用 Memoria 2.0.0 以上。見 probe.md 第 4 節） | 步驟 1 探測得到答案。若裝不起來，SCN-004 的結果要改成升級時建置失敗並提示換版，需要重新核准 |
 | TBD-2 | 升級到 Memoria 2.0.0 前是否要讓 installer 備份 memoria-data volume。overlay 是選用的，Memoria 端說資料相容、不需要 migration | 不影響本次交付（2026-12-09。追蹤：無，overlay 是選用的，installer 不管理 memoria-data volume，Memoria 端表示資料相容、不需要遷移；docker.md「選用的 Memoria 記憶層」寫明停服務後手動備份，CHANGELOG 與 installation.md 提醒，data-compatibility.json 不變） | 不影響 SCN-001～SCN-005 |
 | TBD-3 | 映像裡 agent 透過 npm、npx 自行安裝的工具換到 Node 24 之後是否相容 | 不影響本次交付（2026-12-09。追蹤：無，這些工具不在 Wukong 釘選的範圍，無法逐一驗證；CHANGELOG 與 docker.md 已寫明 agent 自行安裝的工具改在 Node 24 執行） | 使用者自行安裝的工具可能需要更新；不影響 SCN-001～SCN-005 |
+| TBD-4 | 審查 M-1（需決策）：.env 同時鎖 1.x 與 WUKONG_MEMORIA_NODE_MAJOR=18 時，舊的建置檢查看 runtime 自己的 Node 而放行，Node 18 的 runtime 會掛到 Node 24 的 agent | 已解決（2026-12-09 使用者選建議「一律拒絕 1.x」：建置檢查不再看 Node，Memoria 大版本小於 2 一律拒絕，升級注意補刪除 NODE_MAJOR=18，加 Node 18 加 1.x 的測試；overlay 從此不支援 1.x。見 implementation-plan.md 步驟 6） | SCN-004 |
+| TBD-5 | 審查 N-3（舊映像由 Debian 套件間接帶進的 eslint、webpack、terser、handlebars、node-gyp、gyp、nodejs 指令在新映像沒有了）與 N-4（README 狀態欄、涉及檔案未列根目錄 AGENTS.md） | 不影響本次交付（2026-12-09 使用者選擇不修，在 PR 揭露。追蹤：無，這些指令不是 Wukong 宣告提供的工具，Node 與 npm 本身仍在；狀態欄依流程在審查後更新，涉及檔案只是索引） | agent 若依賴這些間接指令需自行安裝；不影響 SCN-001～SCN-005 |
 
 ## Timeline
 

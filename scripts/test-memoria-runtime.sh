@@ -98,6 +98,19 @@ else
     fail "published marker '$published_marker' does not name the runtime's Node major ($runtime_node_major); a rebuild for another Node would not be republished"
 fi
 
+# 既有 volume 的標記是沒有 Node 後綴的舊格式（或另一個 Node 的標記）時，必須重新發佈。
+docker run --rm -v "$VOL_RUNTIME:/out" --entrypoint sh "$RUNTIME_IMAGE" \
+    -c "printf '%s\n' '${published_marker%-node*}' > /out/VERSION"
+# 先存下輸出再比對：publish 印兩行，`| grep -q` 在第一行就結束，第二行寫入時 SIGPIPE，
+# 在 pipefail 下整條管線會被當成失敗。
+republish_out="$(docker run --rm -v "$VOL_RUNTIME:/out" "$RUNTIME_IMAGE" 2>&1)"
+if grep -q "publishing" <<<"$republish_out" &&
+        [[ "$(docker run --rm -v "$VOL_RUNTIME:/out" --entrypoint cat "$RUNTIME_IMAGE" /out/VERSION)" == "$published_marker" ]]; then
+    pass "a volume carrying the old-format marker (${published_marker%-node*}) is republished"
+else
+    fail "a volume carrying the old-format marker (${published_marker%-node*}) was not republished"
+fi
+
 # ── 2. Everything the agent needs, run inside the Wukong image ──
 # Same mounts and env the compose overlay sets, so a break here is a real break.
 run_in_wukong() {
@@ -147,6 +160,17 @@ if out="$(run_in_wukong 'memoria init >/dev/null 2>&1; memoria remember "容器�
 else
     fail "vector-sync failed:"
     printf '%s\n' "$out" | tail -10 | sed 's/^/    /' >&2
+fi
+
+# A second sync with nothing new must not warn: since Memoria 1.37 ingest skips rows
+# that are already current and reports them as `unchanged`, so `embedded:0` alone is
+# not the issue-7 failure (review-fdb04bf S-2).
+resync_out="$(run_in_wukong 'memoria init >/dev/null 2>&1; memoria remember "重跑同步" >/dev/null 2>&1; memoria-vector-sync >/dev/null 2>&1; memoria-vector-sync' 2>&1 || true)"
+if grep -q "WARNING" <<<"$resync_out"; then
+    fail "re-running vector-sync with nothing new printed a warning:"
+    printf '%s\n' "$resync_out" | tail -3 | sed 's/^/    /' >&2
+else
+    pass "re-running vector-sync with nothing new does not warn"
 fi
 
 # route_mode is the only honest signal here: the call returns ok:true whether or
@@ -267,18 +291,24 @@ else
     fail "semantic recall failed on the unprivileged path: $(grep -o 'route=[a-z_]*' <<<"$nonroot_out")"
 fi
 
-# ── 6. Memoria 1.x on Node 24 must fail at build time, and say why ──
-# issue-0051 SCN-004：1.x 的 better-sqlite3 沒有 Node 24 prebuild，映像裡也沒有編譯器。
-# 沒有檢查時建置停在 node-gyp，訊息不提版本；鎖住 1.x 的部署升級時要看得懂該改什麼。
+# ── 6. Memoria 1.x must fail at build time, and say why ──
+# issue-0051 SCN-004：Wukong 映像是 Node 24，1.x 的 better-sqlite3 沒有它的 prebuild。
+# 不論 runtime 以哪個 Node 建置都要拒絕：.env 同時鎖 1.x 與 NODE_MAJOR=18 時，Node 18 的
+# runtime 建得起來，卻會掛到 Node 24 的 agent 上（review-fdb04bf M-1）。
+# 只認程序輸出的行（`#步驟 秒數 ` 開頭）：--progress=plain 會把 RUN 原文印出來，原文本來
+# 就含這些字，比對整份輸出時拿掉檢查也照樣通過（review-fdb04bf M-2）。
 runtime_dir="$(dirname "$_overlay")/docker/memoria-runtime"
-guard_out="$(docker build --no-cache --progress=plain --build-arg NODE_MAJOR=24 --build-arg MEMORIA_VERSION=1.28.1 \
-    "$runtime_dir" 2>&1 || true)"
-if grep -q "WUKONG_MEMORIA_VERSION" <<<"$guard_out" && ! grep -q "naming to" <<<"$guard_out"; then
-    pass "Memoria 1.x on Node 24 is refused at build time with the fix named"
-else
-    fail "Memoria 1.x on Node 24 did not fail with a message naming WUKONG_MEMORIA_VERSION:"
-    printf '%s\n' "$guard_out" | grep -E "ERROR|error" | tail -3 | sed 's/^/    /' >&2
-fi
+for combo in 24:1.28.1 18:1.28.1 24:v1.28.1; do
+    guard_out="$(docker build --no-cache --progress=plain --build-arg NODE_MAJOR="${combo%%:*}" \
+        --build-arg MEMORIA_VERSION="${combo#*:}" "$runtime_dir" 2>&1 || true)"
+    if grep -Eq '^#[0-9]+ [0-9]+\.[0-9]+ .*Set WUKONG_MEMORIA_VERSION' <<<"$guard_out" &&
+            ! grep -q "naming to" <<<"$guard_out"; then
+        pass "Memoria ${combo#*:} is refused at build time on Node ${combo%%:*}, with the fix named"
+    else
+        fail "Memoria ${combo#*:} on Node ${combo%%:*} was not refused with a message naming WUKONG_MEMORIA_VERSION:"
+        printf '%s\n' "$guard_out" | grep -E "ERROR|error" | tail -3 | sed 's/^/    /' >&2
+    fi
+done
 
 echo
 if [[ $FAILED -eq 0 ]]; then

@@ -13,7 +13,8 @@
 
 ### ⚠️ 升級注意
 
-- **啟用 Memoria 記憶層、而且 `.env` 把 `WUKONG_MEMORIA_VERSION` 鎖在 1.x 的 Docker 部署，升級前先改成 2.0.0 以上或刪掉那一行。**
+- **啟用 Memoria 記憶層、而且 `.env` 把 `WUKONG_MEMORIA_VERSION` 鎖在 1.x 的 Docker 部署，升級前先改成 2.0.0 以上或刪掉那一行；
+  `WUKONG_MEMORIA_NODE_MAJOR=18` 也一起刪掉。**
   映像換成 Node 24 之後，Memoria 1.x 裝不起來；沒改的話 runtime 建置失敗，installer 會還原升級前的版本。
   升級前也請備份 `memoria-data` volume（步驟見 `docs/docker.md`「選用的 Memoria 記憶層」）。
 

@@ -50,8 +50,8 @@ Web、Telegram、schedulerd 每次啟動都會整理掛載進來的 `/workspace`
 
 讓容器內的 agent 也能用 `memoria` CLI（含語意召回）。在 `.env` 設 `COMPOSE_FILE=docker-compose.yml:docker-compose.memoria.yml` 啟用，可調的變數與說明見 `.env.example` 的 Memoria 段落。記憶存在獨立的 `memoria-data` volume，與主機的 `~/.memoria` 無關。
 
-- **版本**：預設 Memoria 2.0.0。Wukong 映像是 Node 24，只能用 2.0.0 以上：1.x 依賴的 better-sqlite3 沒有 Node 24 的 prebuild。`.env` 的 `WUKONG_MEMORIA_VERSION` 設成 1.x 時，runtime 建置第一步就失敗，訊息指出要改成 2.0.0 以上或拿掉。
-- **Node 要一致**：`WUKONG_MEMORIA_NODE_MAJOR`（預設 24）必須等於 Wukong 映像的 Node 大版本，語意召回 helper 的原生模組依它建置。runtime 映像的 tag 與發佈到 volume 的 VERSION 標記都帶這個大版本（例如 `2.0.0-node24`），Node 一換就重建、重新發佈，不會沿用舊 Node 的 runtime。改動後跑 `scripts/test-memoria-runtime.sh`；`memoria --version` 在原生模組不相容時仍會成功，要看 `memoria init` 這類會開資料庫的命令。
+- **版本**：預設 Memoria 2.0.0。Wukong 映像是 Node 24，只能用 2.0.0 以上：1.x 依賴的 better-sqlite3 沒有 Node 24 的 prebuild。`.env` 的 `WUKONG_MEMORIA_VERSION` 設成 1.x 時，不論 `WUKONG_MEMORIA_NODE_MAJOR` 設多少，runtime 建置第一步就失敗，訊息指出要改成 2.0.0 以上或拿掉。
+- **Node 要一致**：`WUKONG_MEMORIA_NODE_MAJOR`（預設 24）請等於 Wukong 映像的 Node 大版本；舊設定留著 18 時刪掉那一行。2.x 的語意召回 helper 用 N-API 原生模組，實測以 Node 18 建置的 2.0.0 runtime 在 Node 24 映像上也能用，但只有相同版本經過完整驗證。runtime 映像的 tag 與發佈到 volume 的 VERSION 標記都帶這個大版本（例如 `2.0.0-node24`），Node 一換就重建、重新發佈，不會沿用舊 Node 的 runtime。改動後跑 `scripts/test-memoria-runtime.sh`；驗證 Node 配對要看 `memoria init` 這類會開資料庫的命令，1.x 的原生模組不相容時 `memoria --version` 仍會成功。
 - **升級前備份**：從 1.x 升到 2.0.0 不需要資料遷移，`sessions.db` 照原樣讀寫，但 installer 不管這個 volume，要自己備份。2.0.0 的向量庫改用 WAL，服務執行中時 `vectors.db` 旁邊可能有 `-wal`、`-shm`，三個檔要一起複製；先停服務再備份最單純：
 
 ```bash

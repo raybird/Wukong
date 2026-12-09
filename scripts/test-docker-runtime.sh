@@ -319,7 +319,9 @@ require_in_file "ARG NODE_IMAGE=$pinned_node_image" "$dockerfile" \
 for df in "$dockerfile" "$release_dockerfile"; do
     require_in_file 'FROM ${NODE_IMAGE} AS node' "$df" \
         "$df must take node and npm from NODE_IMAGE"
-    if grep -Eq '^[^#]*apt-get install[^#]*[[:space:]](nodejs|npm)([[:space:]]|$)' "$df"; then
+    # 套件清單在 `\` 接續的下一行，先把接續行併起來再比對（review-fdb04bf M-3）。
+    if sed -e ':a' -e '/\\$/N; s/\\\n/ /; ta' "$df" |
+            grep -Eq '^[^#]*apt-get install[^&#]*[[:space:]](nodejs|npm)([[:space:]]|$)'; then
         echo "FAIL: $df still installs nodejs/npm from apt (bookworm ships Node 18)" >&2
         exit 1
     fi

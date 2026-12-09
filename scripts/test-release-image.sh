@@ -47,8 +47,6 @@ check_static() {
   require_text 'npm ci --omit=dev' "$dockerfile"
   require_text 'FROM ${NODE_IMAGE} AS node' "$dockerfile"
   require_text 'COPY --from=node /usr/local/bin/node' "$dockerfile"
-  ! grep -Eq '^[^#]*apt-get install[^#]*[[:space:]](nodejs|npm)([[:space:]]|$)' "$dockerfile" ||
-    fail "release image must take node and npm from NODE_IMAGE, not from apt"
   require_text 'AGENT_REACH_ARCHIVE_SHA256' "$dockerfile"
   require_text 'org.opencontainers.image.source="https://github.com/raybird/Wukong"' "$dockerfile"
   require_text 'COPY scripts/docker-entrypoint.sh' "$dockerfile"

@@ -64,8 +64,10 @@ services:
     # Publishing it to GHCR would need a new job in release.yml; that has
     # deliberately not been added.
     # The tag names the Node major too (issue-0051): with the Memoria version alone,
-    # a Wukong upgrade that changes Node would reuse the image built for the old
-    # Node, and the agent would hit NODE_MODULE_VERSION on its first database access.
+    # a Wukong upgrade that changes Node would keep reusing the image built for the
+    # old Node. With Memoria 1.x that meant NODE_MODULE_VERSION on the agent's first
+    # database access; 2.x's N-API modules were measured to survive it, but only the
+    # matching pair is verified.
     image: wukong-memoria-runtime:${WUKONG_MEMORIA_VERSION:-2.0.0}-node${WUKONG_MEMORIA_NODE_MAJOR:-24}
     build:
       context: docker/memoria-runtime
