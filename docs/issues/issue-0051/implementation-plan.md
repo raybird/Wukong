@@ -62,10 +62,10 @@
 
 ### 步驟 4 — overlay 預設與 runtime 識別
 
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-09）
 - 驗收：SCN-003、SCN-004、SCN-005
 - 相依：步驟 2
-- 產出：`docker-compose.memoria.yml`、`docker/memoria-runtime/Dockerfile`、`docker/memoria-runtime/publish.sh`、`scripts/test-memoria-runtime.sh`、`.env.example`。
+- 產出：`docker-compose.memoria.yml`、`docker/memoria-runtime/Dockerfile`、`scripts/test-memoria-runtime.sh`、`.env.example`。`publish.sh` 不用改：它比對整個 VERSION 字串，標記帶上 Node 大版本就夠了。
 - 完成判準：
   - `scripts/test-memoria-runtime.sh` 新增檢查，修改前先紅：（a）同一個 Memoria 版本、不同 Node 大版本的 runtime 發佈到同一個 volume 時，會重新發佈而不是回報 already published（SCN-005）；（b）ingest 之後向量庫檔頭是 WAL，語意召回 route_mode 仍是 vector 或 hybrid_vector（SCN-003）；（c）Node 配對以 `memoria init` 判定，不只看 `--version`（probe.md 第 5 節：不相容時 `--version` 仍回傳 0）。
   - 修改後，以預設值建置的 runtime 對步驟 2 的映像跑這支腳本全綠（SCN-003）。
@@ -73,6 +73,12 @@
   - SCN-004 的 installer 部分：activation 失敗時還原舊版並重新啟動是既有行為，以 `bash scripts/test-installer-upgrade.sh` 確認仍通過；用新的 overlay 與探測映像在臨時 compose 專案做一次 `docker compose up -d`，確認 runtime 建置失敗時 agent 容器沒有啟動。
   - SCN-005：以 Node 18 建置 2.0.0 runtime（Memoria 2.0.0 在 Node 18 本來就不能用，所以只用來產生一個舊 Node 的發佈）發佈到 volume，改成預設的 Node 24 後 `docker compose up -d`，確認重新發佈、`memoria init` 成功。
   - `bash scripts/test-docker-runtime.sh` 通過（project.md：動到 compose 與 `.env.example` 時必跑）。
+- 證據：
+  - 紅燈（只改測試時）`bash scripts/test-memoria-runtime.sh wukong-memoria-runtime:1.28.1 ghcr.io/raybird/wukong:v0.26.1` exit 1，三項目標檢查失敗：`published marker '1.28.1' does not name the runtime's Node major (18)`、`vector store is not WAL … header=11`、`Memoria 1.x on Node 24 did not fail with a message naming WUKONG_MEMORIA_VERSION`（建置停在 node-gyp）。改用 `memoria init` 的配對檢查：Node 18 的 1.28.1 runtime 配探測映像時第一項就以 NODE_MODULE_VERSION 108／137 失敗（舊的 `--version` 檢查在這個組合會通過）。
+  - 綠燈：`docker compose -f docker-compose.yml -f docker-compose.memoria.yml config --images` 的 runtime 是 `wukong-memoria-runtime:2.0.0-node24`；以 overlay 預設建置後 `bash scripts/test-memoria-runtime.sh "" wukong-issue51-release:local` exit 0，17 項全部通過（標記 `2.0.0-node24`、`memoria opens its database … (v2.0.0)`、WAL 加語意召回 `hybrid_vector`、非 root 三項、1.x 在 Node 24 建置時被拒）。
+  - SCN-005：臨時 compose 專案（容器名稱與正式部署錯開），`WUKONG_MEMORIA_NODE_MAJOR=18` 時 up 發佈 `2.0.0-node18`；拿掉變數後再 up，log `publishing 2.0.0-node24`，web 容器內 VERSION 是 `2.0.0-node24`，`memoria init`、`remember` rc=0。對照：Node 18 建的 2.0.0 runtime 配 Node 24 映像時 init 也是 rc=0（2.0.0 核心沒有原生模組），所以 SCN-005 以重新發佈的紀錄與標記判定，不靠對照組失敗。
+  - SCN-004：同一套臨時專案，`WUKONG_MEMORIA_VERSION=1.28.1 docker compose up -d wukong-web` exit 1，建置第 2 步印出 `Memoria 1.28.1 cannot run on Node 24 …` 與 `Set WUKONG_MEMORIA_VERSION in .env to 2.0.0 or later, or remove it to use the default.`，專案裡沒有建立任何容器。installer 在 `compose up` 失敗時還原舊版並重新啟動是既有行為，`bash scripts/test-installer-upgrade.sh` exit 0（unhealthy upgrade 案例走同一條失敗路徑）。
+  - `bash scripts/test-release-image.sh smoke wukong-issue51-release:local` 現在通過（步驟 2 的 node major drift 已解除）；`test-docker-runtime.sh`、`test-release-image.sh`、`test-release-workflow.sh`、`test-release-manifest.sh` 都 exit 0。
 
 ### 步驟 5 — 文件
 

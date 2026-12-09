@@ -7,17 +7,31 @@
 # self-contained runtime into a shared volume, so upgrading is one line in .env
 # (MEMORIA_VERSION) plus `docker compose up -d memoria-runtime`.
 #
-# ⚠ NODE_MAJOR MUST match the Node major in the Wukong image (Debian bookworm
-# ships 18.x → ABI 108). better-sqlite3 uses ABI-specific prebuilds, not N-API,
-# so a mismatch makes every `memoria` call die with NODE_MODULE_VERSION. That
-# failure is loud but only appears at runtime, in the agent's shell, where
-# nobody is watching — `scripts/test-memoria-runtime.sh` asserts the pairing
-# end-to-end. Do not bump this without running it.
-ARG NODE_MAJOR=18
+# ⚠ NODE_MAJOR MUST match the Node major in the Wukong image (24, from the
+# node:24-bookworm-slim pinned in release/runtime-inputs.env). Memoria 2.0.0
+# dropped better-sqlite3 for node:sqlite, but the semantic-recall helper still
+# loads native modules (@libsql/client, onnxruntime-node), and Memoria 1.x loads
+# better-sqlite3 through ABI-specific prebuilds. A mismatch fails only at runtime,
+# in the agent's shell, where nobody is watching; `memoria --version` still exits 0
+# — `scripts/test-memoria-runtime.sh` asserts the pairing end-to-end. Do not bump
+# this without running it.
+ARG NODE_MAJOR=24
 FROM node:${NODE_MAJOR}-bookworm-slim
 
-ARG MEMORIA_VERSION=1.25.0
+ARG MEMORIA_VERSION=2.0.0
 ARG MEMORIA_PKG=@raybird.chen/memoria
+
+# Memoria 1.x pins better-sqlite3 ^11, which has no Node 24 prebuild, and this
+# image has no compiler: the install would die inside node-gyp with a message that
+# never mentions the version (issue-0051 probe.md §4). A deployment that pinned 1.x
+# in .env meets this on its Wukong upgrade, so say what to change.
+RUN node_major="$(node -p 'process.versions.node.split(".")[0]')"; \
+    case "$MEMORIA_VERSION" in \
+      0.*|1.*) if [ "$node_major" -ge 24 ]; then \
+        echo "Memoria $MEMORIA_VERSION cannot run on Node $node_major: Memoria 1.x needs a better-sqlite3 prebuild that Node 24+ does not have." >&2; \
+        echo "Set WUKONG_MEMORIA_VERSION in .env to 2.0.0 or later, or remove it to use the default." >&2; \
+        exit 1; fi ;; \
+    esac
 
 LABEL org.opencontainers.image.title="wukong-memoria-runtime" \
       org.opencontainers.image.description="Memoria CLI + semantic-recall helper, published into a shared volume for Wukong agent containers" \
@@ -88,7 +102,9 @@ RUN rm -f /opt/memoria/bin/memoria && \
     # The wrapper must not be reachable from its own exec target.
     [ "$(readlink /opt/memoria/bin/memoria-real)" = "../lib/node_modules/@raybird.chen/memoria/dist/cli.mjs" ] && \
     head -1 /opt/memoria/lib/node_modules/@raybird.chen/memoria/dist/cli.mjs | grep -q node && \
-    printf '%s\n' "$MEMORIA_VERSION" > /opt/memoria/VERSION
+    # The marker names the Node major so that publish.sh republishes after a Node
+    # change even when the Memoria version stays the same (issue-0051).
+    printf '%s-node%s\n' "$MEMORIA_VERSION" "$(node -p 'process.versions.node.split(".")[0]')" > /opt/memoria/VERSION
 # No recursive chmod here: this layer only touched a handful of small files, and
 # `install -m 0755` already set their modes. A `chmod -R` over /opt/memoria would
 # re-copy the entire ~900 MB tree into this layer for nothing.

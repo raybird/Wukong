@@ -32,7 +32,7 @@ Memoria 2.0.0（2026-12-09 發布）改用 Node 內建的 `node:sqlite`，拿掉
 
 ### Memoria overlay
 - `docker-compose.memoria.yml` - 預設版本、Node 大版本與映像 tag
-- `docker/memoria-runtime/Dockerfile`、`docker/memoria-runtime/publish.sh` - VERSION 標記帶 Node 大版本，註解改寫 2.0.0 之後的原生模組
+- `docker/memoria-runtime/Dockerfile` - VERSION 標記帶 Node 大版本、Memoria 1.x 在 Node 24 建置時明確失敗，註解改寫 2.0.0 之後的原生模組
 - `scripts/test-memoria-runtime.sh` - 新 tag 格式、Node 換版後重新發佈、向量庫 WAL 檢查
 - `.env.example` - 預設值與說明
 
