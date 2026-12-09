@@ -11,6 +11,7 @@
 - **預設 Web + Telegram + Scheduler**：`docker compose up -d` 會啟動 Web Console、Telegram Bot 與排程 daemon；CLI / REPL 透過被動 `run` 使用
 - **按需執行與互動（2026-10-04）**：預設每次執行在入口容器內啟動 OpenCode 控制程序，監聽 loopback 可用埠，完成、錯誤、逾時或取消後回收。CLI／REPL、Web、Telegram 都支援問答，排程依 Reject／AllowOnce 處理權限，一般問題一律拒絕。
 - **權限設定**：entrypoint 的 baseline 保留 destructive-rm denylist 與 `/tmp` 放行；自訂 allow／ask／deny 寫入 `user.json`。它是防呆護欄，隔離邊界仍是容器及 host 掛載目錄。
+- **Node 版本**：2026-12-09 起（#51）映像的 Node 是 24，從 `release/runtime-inputs.env` 以 digest 釘選的官方 `node:24-bookworm-slim` 複製，不再用 bookworm 套件的 Node 18。agent 在 shell 裡用 npm、npx 自己安裝的工具也跑在 Node 24 上。
 - **OpenCode 版本**：2026-11-25 起映像內建 OpenCode V2（npm 套件 `@opencode/cli`，版本由 `release/runtime-inputs.env` 釘選，目前是 2.3.2，issue-0044）。V2 第一次啟動時會就地遷移 `opencode-state` 裡的 `opencode.db`，原本的對話照常接續；installer 升級前會先備份這個 volume（見「升級既有 installer Docker 部署」）。
 
 ### opencode 設定分層（baseline / user）
@@ -44,6 +45,21 @@ Web、Telegram、schedulerd 每次啟動都會整理掛載進來的 `/workspace`
 - **primary agent 的權限**：`wukong.md` 的 frontmatter 拒絕 `edit` 與 `execute`，shell 只允許 `wukong schedule *`（長期記憶開啟時另外允許 `memoria` 指令）。改檔、跑測試都由 subagent 執行。這是讓悟空改用派工的防呆，不是隔離邊界：允許的指令後面加轉向（例如 `wukong schedule list > 檔案`）仍寫得出檔案，隔離邊界仍是容器與掛載目錄。
 - **舊路徑**：`.wukong/skills/superpowers` 不再寫入（V2 讀不到那裡），既有部署留著的目錄可以刪掉。
 - **移除的變數**：`WUKONG_SESSION_COMPACT_EVERY_TURNS` 不再讀取，見下方環境變數表。
+
+## 選用的 Memoria 記憶層（2026-12-09，#51）
+
+讓容器內的 agent 也能用 `memoria` CLI（含語意召回）。在 `.env` 設 `COMPOSE_FILE=docker-compose.yml:docker-compose.memoria.yml` 啟用，可調的變數與說明見 `.env.example` 的 Memoria 段落。記憶存在獨立的 `memoria-data` volume，與主機的 `~/.memoria` 無關。
+
+- **版本**：預設 Memoria 2.0.0。Wukong 映像是 Node 24，只能用 2.0.0 以上：1.x 依賴的 better-sqlite3 沒有 Node 24 的 prebuild。`.env` 的 `WUKONG_MEMORIA_VERSION` 設成 1.x 時，runtime 建置第一步就失敗，訊息指出要改成 2.0.0 以上或拿掉。
+- **Node 要一致**：`WUKONG_MEMORIA_NODE_MAJOR`（預設 24）必須等於 Wukong 映像的 Node 大版本，語意召回 helper 的原生模組依它建置。runtime 映像的 tag 與發佈到 volume 的 VERSION 標記都帶這個大版本（例如 `2.0.0-node24`），Node 一換就重建、重新發佈，不會沿用舊 Node 的 runtime。改動後跑 `scripts/test-memoria-runtime.sh`；`memoria --version` 在原生模組不相容時仍會成功，要看 `memoria init` 這類會開資料庫的命令。
+- **升級前備份**：從 1.x 升到 2.0.0 不需要資料遷移，`sessions.db` 照原樣讀寫，但 installer 不管這個 volume，要自己備份。2.0.0 的向量庫改用 WAL，服務執行中時 `vectors.db` 旁邊可能有 `-wal`、`-shm`，三個檔要一起複製；先停服務再備份最單純：
+
+```bash
+docker compose stop
+docker run --rm -v {compose 專案名稱}_memoria-data:/data -v "$PWD":/backup debian:bookworm-slim \
+  tar -C /data -cf /backup/memoria-data.tar .
+docker compose start
+```
 
 ## 按需執行與選用共用 server（2026-10-04）
 

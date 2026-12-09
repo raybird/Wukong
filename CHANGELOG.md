@@ -11,6 +11,20 @@
 
 ## [Unreleased]
 
+### ⚠️ 升級注意
+
+- **啟用 Memoria 記憶層、而且 `.env` 把 `WUKONG_MEMORIA_VERSION` 鎖在 1.x 的 Docker 部署，升級前先改成 2.0.0 以上或刪掉那一行。**
+  映像換成 Node 24 之後，Memoria 1.x 裝不起來；沒改的話 runtime 建置失敗，installer 會還原升級前的版本。
+  升級前也請備份 `memoria-data` volume（步驟見 `docs/docker.md`「選用的 Memoria 記憶層」）。
+
+### Changed
+
+- **Docker 映像的 Node 從 18 換成 24。** Node 改從以 digest 釘選的官方 `node:24-bookworm-slim` 複製，
+  不再用 Debian bookworm 套件的 18。agent 在 shell 裡用 npm、npx 自己安裝的工具也會在 Node 24 上執行。
+- **Memoria 記憶層的預設版本從 1.28.1 升到 2.0.0。** 2.0.0 改用 Node 內建的 SQLite，需要 Node 22.16 以上；
+  資料不需要遷移。runtime 映像與 volume 的版本標記改帶 Node 大版本（例如 `2.0.0-node24`），
+  Node 換版時會自動重建並重新發佈，不會沿用舊 Node 建置的 runtime。
+
 ## [0.26.1] - 2026-11-30
 
 ### ⚠️ 升級注意

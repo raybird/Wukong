@@ -82,8 +82,9 @@
 
 ### 步驟 5 — 文件
 
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-09）
 - 驗收：全部（常青文件）
 - 相依：步驟 3、步驟 4
 - 產出：`docs/docker.md`（Node 來源、overlay 預設、runtime 識別、升級前手動備份 memoria-data，向量庫的 -wal 與 -shm 要一起複製）、`docs/installation.md`（升級說明）、`CHANGELOG.md` 的 `[Unreleased]`（Node 18 換成 24、Memoria 預設 2.0.0、agent 自行安裝的 npm 工具會在 Node 24 下執行）。
 - 完成判準：文件裡不再有「bookworm 為 18」或 Memoria 1.28.1 預設的敘述（`grep -rn "bookworm 為 18\|1\.28\.1" docs .env.example docker-compose.memoria.yml` 只剩歷史紀錄）；TBD-2、TBD-3 寫回結論。
+- 證據：docker.md 新增「選用的 Memoria 記憶層」一節（版本限制、Node 配對與 tag、`--version` 不能當配對檢查、停服務後備份 memoria-data），特點清單加 Node 版本；installation.md 升級段落加 Memoria 1.x 的 IMPORTANT；CHANGELOG `[Unreleased]` 加升級注意與兩條 Changed；根目錄 AGENTS.md「關鍵設計細節」加「映像的 Node 與 Memoria overlay」（project.md：新增會踩到的設計事實）。`grep -rn "bookworm 為 18\|bookworm → 18\|1\.28\.1" docs/docker.md docs/installation.md .env.example docker-compose.memoria.yml docker/ scripts/test-memoria-runtime.sh AGENTS.md` 只剩 test-memoria-runtime.sh 的兩處：一處是 2026-08 拉映像問題的歷史註解，一處是 SCN-004 刻意以 1.28.1 建置的檢查。TBD-2、TBD-3 已寫回結論。README.md 的功能總覽沒有提到 Node 或 Memoria overlay，不需要改。不涉及 Rust 程式，CI 的 cargo fmt、clippy、test 不受影響，本次沒有執行。

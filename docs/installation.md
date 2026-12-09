@@ -52,6 +52,9 @@ curl -fsSL https://raw.githubusercontent.com/raybird/Wukong/main/scripts/install
 > ls -l .wukong-backups/*/volumes/opencode-state.tar   # 應看到這次升級建立的備份
 > ```
 
+> [!IMPORTANT]
+> 啟用了選用的 Memoria 記憶層，而且 `.env` 把 `WUKONG_MEMORIA_VERSION` 鎖在 1.x 時，升級到 Node 24 的版本前，先把它改成 2.0.0 以上或刪掉那一行，並備份 `memoria-data` volume（見 [Docker 文件](docker.md)「選用的 Memoria 記憶層」）。沒改的話 Memoria runtime 會建置失敗，installer 還原升級前的版本，這次升級不會生效（2026-12-09，#51）。
+
 手動選項：
 
 ```bash
