@@ -11,6 +11,8 @@
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-09
+
 ### ⚠️ 升級注意
 
 - **啟用 Memoria 記憶層、而且 `.env` 把 `WUKONG_MEMORIA_VERSION` 鎖在 1.x 的 Docker 部署，升級前先改成 2.0.0 以上或刪掉那一行；
@@ -1216,7 +1218,8 @@ server 模式補回那個 CLI 免費獲得的週期性重置，同時保留暖�
   不安全綁定（`0.0.0.0` + 空 token）啟動即拒絕（fail-closed，可用
   `WUKONG_WEB_ALLOW_INSECURE=1` 覆寫）；Telegram callback 加白名單檢查。
 
-[Unreleased]: https://github.com/raybird/Wukong/compare/v0.26.1...HEAD
+[Unreleased]: https://github.com/raybird/Wukong/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/raybird/Wukong/compare/v0.26.1...v0.27.0
 [0.26.1]: https://github.com/raybird/Wukong/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/raybird/Wukong/compare/v0.25.1...v0.26.0
 [0.25.1]: https://github.com/raybird/Wukong/compare/v0.25.0...v0.25.1
