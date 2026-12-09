@@ -24,9 +24,10 @@ if compatibility["schemaVersion"] != 1 or not isinstance(compatibility["affected
 if not isinstance(compatibility["backupRequired"], bool) or not isinstance(compatibility["irreversibleMigration"], bool): raise SystemExit("manifest: invalid migration flags")
 if compatibility["instructionsUrl"] is not None and (not isinstance(compatibility["instructionsUrl"], str) or not re.fullmatch(r"https://[^\s]+", compatibility["instructionsUrl"])): raise SystemExit("manifest: invalid instructions URL")
 if compatibility["rollbackSafeTo"] is not None and (not isinstance(compatibility["rollbackSafeTo"], str) or not re.fullmatch(r"v\d+\.\d+\.\d+(?:-rc\.[1-9]\d*)?", compatibility["rollbackSafeTo"])): raise SystemExit("manifest: invalid rollback target")
-required_runtime_inputs = {"BASE_IMAGE", "DEBIAN_SNAPSHOT", "OPENCODE_VERSION", "OPENCODE_INTEGRITY", "AGENT_REACH_REF", "AGENT_REACH_ARCHIVE_SHA256"}
+required_runtime_inputs = {"BASE_IMAGE", "NODE_IMAGE", "DEBIAN_SNAPSHOT", "OPENCODE_VERSION", "OPENCODE_INTEGRITY", "AGENT_REACH_REF", "AGENT_REACH_ARCHIVE_SHA256"}
 if set(runtime_inputs) != required_runtime_inputs: raise SystemExit("manifest: incomplete runtime inputs")
 if not re.fullmatch(r"debian:bookworm-slim@sha256:[0-9a-f]{64}", runtime_inputs["BASE_IMAGE"]): raise SystemExit("manifest: invalid base image")
+if not re.fullmatch(r"node:[0-9]+-bookworm-slim@sha256:[0-9a-f]{64}", runtime_inputs["NODE_IMAGE"]): raise SystemExit("manifest: invalid Node image")
 if not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z", runtime_inputs["DEBIAN_SNAPSHOT"]): raise SystemExit("manifest: invalid Debian snapshot")
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", runtime_inputs["OPENCODE_VERSION"]): raise SystemExit("manifest: invalid OpenCode version")
 if not runtime_inputs["OPENCODE_INTEGRITY"].startswith("sha512-"): raise SystemExit("manifest: invalid OpenCode integrity")

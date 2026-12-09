@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # End-to-end check for the optional Memoria runtime overlay.
 #
-# The pairing this guards: the runtime image bundles better-sqlite3 and
-# onnxruntime as ABI-specific native modules, and they are loaded by the Node
-# inside the *Wukong* image, not the one they were built against. Nothing at
-# build time notices a mismatch — it surfaces as NODE_MODULE_VERSION at the
-# moment the agent shells out, which is exactly where nobody is looking.
+# The pairing this guards: the runtime is built on one Node and loaded by the Node
+# inside the *Wukong* image. Memoria 1.x bundled better-sqlite3 as an ABI-specific
+# prebuild, so a mismatch surfaced as NODE_MODULE_VERSION at the moment the agent
+# shelled out, exactly where nobody is looking. Memoria 2.x uses node:sqlite and its
+# helper's native modules (@libsql/client, onnxruntime-node) are N-API, which was
+# measured to survive a Node change (review-fdb04bf S-1); only the matching pair
+# is verified, and this script is that verification.
 #
 # So this does not compare version strings. It publishes the runtime into a real
 # volume, mounts it into the real Wukong image, and runs the commands the agent
@@ -19,7 +21,9 @@ set -euo pipefail
 # an image nobody deploys.
 _overlay="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docker-compose.memoria.yml"
 _memoria_version="$(sed -n 's/.*WUKONG_MEMORIA_VERSION:-\([0-9][0-9.]*\).*/\1/p' "$_overlay" | head -1)"
-RUNTIME_IMAGE="${1:-wukong-memoria-runtime:${_memoria_version:?cannot read WUKONG_MEMORIA_VERSION default from the overlay}}"
+_node_major="$(sed -n 's/.*WUKONG_MEMORIA_NODE_MAJOR:-\([0-9]\+\).*/\1/p' "$_overlay" | head -1)"
+# issue-0051：tag 帶 Node 大版本，與 overlay 的 image 欄位同一個寫法。
+RUNTIME_IMAGE="${1:-wukong-memoria-runtime:${_memoria_version:?cannot read WUKONG_MEMORIA_VERSION default from the overlay}-node${_node_major:?cannot read WUKONG_MEMORIA_NODE_MAJOR default from the overlay}}"
 # 同一條理由適用於 Wukong image，但這裡原本寫死 v0.21.2——而本腳本存在的核心目的就是
 # 驗證 Memoria runtime 與 Wukong image 之間的 Node ABI 配對。拿四個版本前的 image 去驗，
 # 驗到的是沒人會部署的組合，而且**不會有任何症狀**：只要 Node 大版本剛好沒動就一直全綠。
@@ -54,7 +58,7 @@ docker volume create "$VOL_DATA_NONROOT" >/dev/null
 # 而不是「你還沒 build」。實際上就是這樣浪費過一次診斷。
 if ! docker image inspect "$RUNTIME_IMAGE" >/dev/null 2>&1; then
     fail "image $RUNTIME_IMAGE 不存在（本腳本不負責 build）"
-    echo "    先建它：WUKONG_MEMORIA_VERSION=${RUNTIME_IMAGE##*:} docker compose build memoria-runtime" >&2
+    echo "    先建它：docker compose -f docker-compose.yml -f docker-compose.memoria.yml build memoria-runtime（版本與 Node 大版本取 overlay 預設，或以 WUKONG_MEMORIA_VERSION、WUKONG_MEMORIA_NODE_MAJOR 指定）" >&2
     exit 1
 fi
 
@@ -86,6 +90,29 @@ else
     fail "re-publish did not short-circuit on the version marker"
 fi
 
+# issue-0051 SCN-005：標記要帶 Node 大版本。只寫 Memoria 版本時，同一個版本換 Node
+# 重建後標記相同，publish 會跳過，volume 留著舊 Node 的原生模組。
+runtime_node_major="$(docker run --rm --entrypoint node "$RUNTIME_IMAGE" -p 'process.versions.node.split(".")[0]')"
+published_marker="$(docker run --rm -v "$VOL_RUNTIME:/out" --entrypoint cat "$RUNTIME_IMAGE" /out/VERSION)"
+if [[ "$published_marker" == *"-node${runtime_node_major}" ]]; then
+    pass "published marker names the Node major ($published_marker)"
+else
+    fail "published marker '$published_marker' does not name the runtime's Node major ($runtime_node_major); a rebuild for another Node would not be republished"
+fi
+
+# 既有 volume 的標記是沒有 Node 後綴的舊格式（或另一個 Node 的標記）時，必須重新發佈。
+docker run --rm -v "$VOL_RUNTIME:/out" --entrypoint sh "$RUNTIME_IMAGE" \
+    -c "printf '%s\n' '${published_marker%-node*}' > /out/VERSION"
+# 先存下輸出再比對：publish 印兩行，`| grep -q` 在第一行就結束，第二行寫入時 SIGPIPE，
+# 在 pipefail 下整條管線會被當成失敗。
+republish_out="$(docker run --rm -v "$VOL_RUNTIME:/out" "$RUNTIME_IMAGE" 2>&1)"
+if grep -q "publishing" <<<"$republish_out" &&
+        [[ "$(docker run --rm -v "$VOL_RUNTIME:/out" --entrypoint cat "$RUNTIME_IMAGE" /out/VERSION)" == "$published_marker" ]]; then
+    pass "a volume carrying the old-format marker (${published_marker%-node*}) is republished"
+else
+    fail "a volume carrying the old-format marker (${published_marker%-node*}) was not republished"
+fi
+
 # ── 2. Everything the agent needs, run inside the Wukong image ──
 # Same mounts and env the compose overlay sets, so a break here is a real break.
 run_in_wukong() {
@@ -100,11 +127,13 @@ run_in_wukong() {
         --entrypoint bash "$WUKONG_IMAGE" -c "$1"
 }
 
-# better-sqlite3 under the Wukong image's Node — the ABI check, made concrete.
-if out="$(run_in_wukong 'memoria --version' 2>&1)"; then
-    pass "memoria CLI runs under the Wukong image's Node (v$out)"
+# The ABI check, made concrete. `memoria --version` is not enough: it loads no native
+# module and exits 0 even when they cannot load (issue-0051 probe.md §5), so the check
+# has to open the database.
+if out="$(run_in_wukong 'memoria init >/dev/null && memoria --version' 2>&1)"; then
+    pass "memoria opens its database under the Wukong image's Node (v$out)"
 else
-    fail "memoria CLI failed to start — likely a Node ABI mismatch:"
+    fail "memoria could not open its database — likely a Node ABI mismatch:"
     printf '%s\n' "$out" | sed 's/^/    /' >&2
     exit 1
 fi
@@ -135,6 +164,19 @@ else
     printf '%s\n' "$out" | tail -10 | sed 's/^/    /' >&2
 fi
 
+# A second sync with nothing new must not warn: since Memoria 1.37 ingest skips rows
+# that are already current and reports them as `unchanged`, so `embedded:0` alone is
+# not the issue-7 failure (review-fdb04bf S-2).
+# Require the positive "nothing new" line too: absence of WARNING alone also holds
+# when the second sync fails outright (review-9daf23a N-6).
+resync_out="$(run_in_wukong 'memoria init >/dev/null 2>&1; memoria remember "重跑同步" >/dev/null 2>&1; memoria-vector-sync >/dev/null 2>&1; memoria-vector-sync' 2>&1 || true)"
+if grep -q "WARNING" <<<"$resync_out" || ! grep -q "nothing new" <<<"$resync_out"; then
+    fail "re-running vector-sync with nothing new did not report 'nothing new' cleanly:"
+    printf '%s\n' "$resync_out" | tail -3 | sed 's/^/    /' >&2
+else
+    pass "re-running vector-sync with nothing new does not warn"
+fi
+
 # route_mode is the only honest signal here: the call returns ok:true whether or
 # not the helper ran. Memoria reports `vector` when the semantic route stood
 # alone and `hybrid_vector` when it fused with keyword hits — both mean the
@@ -151,6 +193,19 @@ case "$route" in
         fail "unexpected recall route (${route:-none}):"
         printf '%s\n' "$out" | head -3 | sed 's/^/    /' >&2 ;;
 esac
+
+# issue-0051 SCN-003：2.0.0 起 ingest 把向量庫切成 WAL。-wal、-shm 在最後一個連線關閉時
+# 就被刪掉，看不到，所以看檔頭：第 18、19 位元組是 2 代表 WAL（1 是 rollback journal）。
+# 讀 WAL 庫要能寫 -shm，所以接著再做一次語意召回，確認唯讀 runtime 下仍然可用。
+wal_out="$(run_in_wukong 'memoria init >/dev/null 2>&1; memoria remember "WAL 檢查" >/dev/null 2>&1; memoria-vector-sync >/dev/null 2>&1
+    python3 -c "d=open(\"/memoria/.memory/vectors.db\",\"rb\").read(20); print(\"header=%d%d\" % (d[18], d[19]))"
+    memoria recall "WAL" --mode vector --json' 2>&1 || true)"
+wal_route="$(sed -n 's/.*"route_mode":"\([a-z_]*\)".*/\1/p' <<<"$wal_out")"
+if grep -q "header=22" <<<"$wal_out" && [[ "$wal_route" == vector || "$wal_route" == hybrid_vector ]]; then
+    pass "vector store is in WAL mode and semantic recall still works (route_mode=$wal_route)"
+else
+    fail "vector store is not WAL, or recall degraded after the switch: $(grep -o 'header=[0-9]*' <<<"$wal_out" || echo 'no header'), route_mode=${wal_route:-none}"
+fi
 
 # ── 4. The concurrency gate (Memoria issue-8) ──
 if run_in_wukong 'grep -q "MEMORIA_VECTOR_MAX_CONCURRENCY" /opt/memoria/bin/memoria' >/dev/null 2>&1; then
@@ -239,6 +294,25 @@ if grep -qE "route=(vector|hybrid_vector)" <<<"$nonroot_out"; then
 else
     fail "semantic recall failed on the unprivileged path: $(grep -o 'route=[a-z_]*' <<<"$nonroot_out")"
 fi
+
+# ── 6. Memoria 1.x must fail at build time, and say why ──
+# issue-0051 SCN-004：Wukong 映像是 Node 24，1.x 的 better-sqlite3 沒有它的 prebuild。
+# 不論 runtime 以哪個 Node 建置都要拒絕：.env 同時鎖 1.x 與 NODE_MAJOR=18 時，Node 18 的
+# runtime 建得起來，卻會掛到 Node 24 的 agent 上（review-fdb04bf M-1）。
+# 只認程序輸出的行（`#步驟 秒數 ` 開頭）：--progress=plain 會把 RUN 原文印出來，原文本來
+# 就含這些字，比對整份輸出時拿掉檢查也照樣通過（review-fdb04bf M-2）。
+runtime_dir="$(dirname "$_overlay")/docker/memoria-runtime"
+for combo in 24:1.28.1 18:1.28.1 24:v1.28.1; do
+    guard_out="$(docker build --no-cache --progress=plain --build-arg NODE_MAJOR="${combo%%:*}" \
+        --build-arg MEMORIA_VERSION="${combo#*:}" "$runtime_dir" 2>&1 || true)"
+    if grep -Eq '^#[0-9]+ [0-9]+\.[0-9]+ .*Set WUKONG_MEMORIA_VERSION' <<<"$guard_out" &&
+            ! grep -q "naming to" <<<"$guard_out"; then
+        pass "Memoria ${combo#*:} is refused at build time on Node ${combo%%:*}, with the fix named"
+    else
+        fail "Memoria ${combo#*:} on Node ${combo%%:*} was not refused with a message naming WUKONG_MEMORIA_VERSION:"
+        printf '%s\n' "$guard_out" | grep -E "ERROR|error" | tail -3 | sed 's/^/    /' >&2
+    fi
+done
 
 echo
 if [[ $FAILED -eq 0 ]]; then

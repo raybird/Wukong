@@ -310,6 +310,22 @@ for df in "$dockerfile" "$release_dockerfile"; do
     require_in_file "tzdata" "$df" \
         "$df needs tzdata; without it TZ silently falls back to UTC and the restart window moves"
 done
+# issue-0051：Node 從釘選 digest 的官方映像複製（bookworm 的 apt 只有 18）。本機建置的
+# Dockerfile 自己帶預設值，不讀 runtime-inputs.env，所以兩邊的 digest 要在這裡對齊；
+# 漂掉時不會有任何建置錯誤，只是兩種映像跑不同的 Node。
+pinned_node_image="$(sed -n 's/^NODE_IMAGE=//p' release/runtime-inputs.env)"
+require_in_file "ARG NODE_IMAGE=$pinned_node_image" "$dockerfile" \
+    "$dockerfile must default NODE_IMAGE to the digest pinned in release/runtime-inputs.env"
+for df in "$dockerfile" "$release_dockerfile"; do
+    require_in_file 'FROM ${NODE_IMAGE} AS node' "$df" \
+        "$df must take node and npm from NODE_IMAGE"
+    # 套件清單在 `\` 接續的下一行，先把接續行併起來再比對（review-fdb04bf M-3）。
+    if sed -e ':a' -e '/\\$/N; s/\\\n/ /; ta' "$df" |
+            grep -Eq '^[^#]*apt-get install[^&#]*[[:space:]](nodejs|npm)([[:space:]]|$)'; then
+        echo "FAIL: $df still installs nodejs/npm from apt (bookworm ships Node 18)" >&2
+        exit 1
+    fi
+done
 require_in_file "cp scripts/docker-entrypoint.sh scripts/opencode-idle-restart.sh release-context/scripts/" \
     "$release_workflow" \
     "the release build context is curated file-by-file; an omitted script vanishes with no build error"
