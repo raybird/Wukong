@@ -1,0 +1,74 @@
+# Issue 51 實作計畫
+
+建立日期：2026-12-09。驗收、涉及檔案與風險見 [README](./README.md)。
+
+## 現況（2026-12-09，main 5402047）
+
+- `Dockerfile` 與 `Dockerfile.release` 都以 apt 安裝 `nodejs npm`，bookworm 給的是 Node 18。發版映像的 apt 來源改寫成 `snapshot.debian.org/…/${DEBIAN_SNAPSHOT}`，基底映像以 digest 釘選（`release/runtime-inputs.env`）。
+- `Dockerfile.release` 以 `npm ci` 安裝 `release/package.json` 釘選的 `@opencode/cli` 2.3.2；`Dockerfile` 以 `npm install -g` 安裝。
+- `docker-compose.memoria.yml`：runtime 映像 tag 是 `wukong-memoria-runtime:${WUKONG_MEMORIA_VERSION:-1.28.1}`，建置參數 `NODE_MAJOR: ${WUKONG_MEMORIA_NODE_MAJOR:-18}`。agent 容器以唯讀方式掛 `memoria-runtime:/opt/memoria`，以可寫方式掛 `memoria-data:/memoria`，向量庫在 `/memoria/.memory/vectors.db`。
+- `docker/memoria-runtime/publish.sh` 只比對 VERSION 檔的 Memoria 版本，相同就跳過發佈。tag 已存在時 compose 不會重建，所以 Node 換版後會沿用舊 runtime。
+- `scripts/test-memoria-runtime.sh` 從 overlay 讀出預設版本組成 runtime tag，Wukong 映像預設取最近的 release tag，可用第二個參數指定。它不在 `scripts/release.sh` 的必要檢查裡。
+- Rust 程式不解析 Memoria 的輸出；`docker/memoria-runtime/memoria-vector-sync.sh` 從 `vector-ingest.mjs` 的輸出以 sed 取出 `"embedded"`，並直接執行套件目錄裡的 `build-mcp-bridge-payload.mjs`，沒有把它複製到別處。
+- Memoria 2.0.0 的 `engines.node` 是 `>=22.16`，dependencies 只剩 zod 與 commander；1.28.1 依賴 better-sqlite3 ^11.8.1。
+
+## 設計
+
+- **Node 來源**：`release/runtime-inputs.env` 新增 `NODE_IMAGE=node:24-bookworm-slim@sha256:{digest}`。`Dockerfile.release` 加一個 `FROM ${NODE_IMAGE} AS node` 階段，以 COPY --from 複製 `/usr/local/bin/node`、`/usr/local/lib/node_modules/npm`、`/usr/local/include/node`，再建立 `npm`、`npx` 連結；apt 清單拿掉 `nodejs npm`。release.yml 多傳一個 `--build-arg NODE_IMAGE`。`Dockerfile` 做相同改動，`NODE_IMAGE` 的預設值與 runtime-inputs.env 相同。
+- **runtime 識別**：overlay 的 tag 改成 `${WUKONG_MEMORIA_VERSION:-2.0.0}-node${WUKONG_MEMORIA_NODE_MAJOR:-24}`；runtime Dockerfile 寫入的 VERSION 改成同樣格式，publish.sh 照原本的方式比對整個字串。Node 一換，tag 就不同，compose 會重建；標記不同，publish.sh 會重新發佈。
+- **預設值**：overlay 與 `.env.example` 改成 Memoria 2.0.0、`NODE_MAJOR` 24；runtime Dockerfile 的 `ARG` 預設值也一起改。註解改寫：2.0.0 之後 better-sqlite3 已移除，但 helper 的 `@libsql/client` 與 `onnxruntime-node` 仍是原生模組，Node 大版本仍要一致。
+
+使用方式不變：沒有新的 `WUKONG_*` 變數。
+
+## 實作步驟
+
+依序執行；風險與首要驗證見 README `## 風險與首要驗證`。
+
+### 步驟 1 — 相容性探測與紅燈基線
+
+- 狀態：📝 待實作
+- 驗收：SCN-001、SCN-003、SCN-004 的基線；TBD-1
+- 相依：無
+- 產出：本目錄的 `probe.md`，記錄命令、映像 digest 與輸出。探測用的 Dockerfile 放在 scratchpad，不提交。
+- 內容：
+  1. 以 Node 24（官方映像 COPY --from）建置探測用的 Wukong 映像，對它跑 `scripts/test-opencode-baseline.sh`。
+  2. 以 `NODE_MAJOR=24` 建置 Memoria 2.0.0 runtime，對探測映像跑 `scripts/test-memoria-runtime.sh {runtime} {探測映像}`；同一個 runtime 對現行 Node 18 映像再跑一次，作為對照組。
+  3. 以 `NODE_MAJOR=24` 建置 Memoria 1.28.1 runtime，確認裝得起來、在探測映像裡 `memoria --version` 成功（TBD-1）。
+  4. 以現行 tag 規則重現 SCN-004：把 Node 18 的 1.28.1 runtime 發佈到 volume，換成探測映像後執行 memoria，記錄 NODE_MODULE_VERSION 失敗。
+- 完成判準：opencode baseline 檢查全數通過；2.0.0 runtime 在探測映像全綠、在 Node 18 映像失敗；1.28.1 在 Node 24 的結果已記錄並寫回 TBD-1；舊規則下的失敗可以重現。任何一項不如預期就停下回報，不往下實作。
+
+### 步驟 2 — 發版映像改用 Node 24
+
+- 狀態：📝 待實作
+- 驗收：SCN-001、SCN-002
+- 相依：步驟 1
+- 產出：`Dockerfile.release`、`release/runtime-inputs.env`、`.github/workflows/release.yml`、`scripts/test-release-image.sh`、`scripts/test-release-manifest.sh`。
+- 完成判準：先讓 `scripts/test-release-image.sh` 因缺少 `NODE_IMAGE` 而失敗，加上之後通過，並且拒絕非 sha256 的寫法；以 release.yml 的同一組建置參數在本機建置的映像，`node --version` 是 v24，`dpkg -l nodejs npm` 查不到，`scripts/test-opencode-baseline.sh` 通過；`bash scripts/test-release-workflow.sh` 與 `bash scripts/test-release-manifest.sh` 通過。
+
+### 步驟 3 — 本機建置的映像改用 Node 24
+
+- 狀態：📝 待實作
+- 驗收：SCN-001
+- 相依：步驟 2
+- 產出：`Dockerfile`。
+- 完成判準：`docker build` 出來的映像 `node --version` 是 v24，`opencode --version` 是 2.3.2。
+
+### 步驟 4 — overlay 預設與 runtime 識別
+
+- 狀態：📝 待實作
+- 驗收：SCN-003、SCN-004
+- 相依：步驟 2
+- 產出：`docker-compose.memoria.yml`、`docker/memoria-runtime/Dockerfile`、`docker/memoria-runtime/publish.sh`、`scripts/test-memoria-runtime.sh`、`.env.example`。
+- 完成判準：
+  - `scripts/test-memoria-runtime.sh` 新增兩項檢查，修改前先紅：（a）同一個 Memoria 版本、不同 Node 大版本的 runtime 發佈到同一個 volume 時，會重新發佈而不是回報 already published；（b）ingest 之後 `vectors.db-wal`、`vectors.db-shm` 存在，語意召回 route_mode 仍是 vector 或 hybrid_vector。
+  - 修改後，以預設值建置的 runtime 對步驟 2 的映像跑這支腳本全綠（SCN-003）。
+  - 依步驟 1 第 4 點的重現程序，用新的 tag 規則再做一次：`docker compose up -d` 重建並重新發佈 runtime，agent 容器內 `memoria --version` 成功（SCN-004）。
+  - `bash scripts/test-docker-runtime.sh` 通過（project.md：動到 compose 與 `.env.example` 時必跑）。
+
+### 步驟 5 — 文件
+
+- 狀態：📝 待實作
+- 驗收：全部（常青文件）
+- 相依：步驟 3、步驟 4
+- 產出：`docs/docker.md`（Node 來源、overlay 預設、runtime 識別、升級前手動備份 memoria-data，向量庫的 -wal 與 -shm 要一起複製）、`docs/installation.md`（升級說明）、`CHANGELOG.md` 的 `[Unreleased]`（Node 18 換成 24、Memoria 預設 2.0.0、agent 自行安裝的 npm 工具會在 Node 24 下執行）。
+- 完成判準：文件裡不再有「bookworm 為 18」或 Memoria 1.28.1 預設的敘述（`grep -rn "bookworm 為 18\|1\.28\.1" docs .env.example docker-compose.memoria.yml` 只剩歷史紀錄）；TBD-2、TBD-3 寫回結論。
