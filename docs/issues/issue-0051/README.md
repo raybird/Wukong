@@ -12,7 +12,7 @@ Memoria 2.0.0（2026-12-09 發布）改用 Node 內建的 `node:sqlite`，拿掉
 
 ## 現況
 
-**現行 review**: review-9daf23a.md
+**現行 review**: review-e4572c9.md
 
 ## 關鍵差異
 
@@ -139,4 +139,4 @@ Feature: Wukong 映像使用 Node 24，Memoria overlay 可以使用 2.0.0
 **建立日期**: 2026-12-09  
 **分級**: Medium  
 **風險**: High\
-**狀態**: 待實作
+**狀態**: 已完成（review-e4572c9）
