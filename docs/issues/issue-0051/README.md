@@ -10,6 +10,10 @@ Memoria 2.0.0（2026-12-09 發布）改用 Node 內建的 `node:sqlite`，拿掉
 
 平台 issue：https://github.com/raybird/Wukong/issues/51 。背景來自 Memoria session 2026-12-09 的通知。
 
+## 現況
+
+**現行 review**: review-fdb04bf.md
+
 ## 關鍵差異
 
 | 項目 | 變更前 | 變更後 |
@@ -86,7 +90,7 @@ Feature: Wukong 映像使用 Node 24，Memoria overlay 可以使用 2.0.0
 
 ## Gherkin 核准紀錄
 
-- **核准 commit**: `待提交`（舊基線 c1e033f）
+- **核准 commit**: 707737c
 - **核准來源**: 2026-12-09 使用者轉述 Memoria session 的通知後回覆「好可以開 issue」，範圍是換 Node 與升 Memoria。同日逐題確認，四題都選建議答案：第 1 題 Node 24（SCN-001）；第 2 題從 digest 釘選的官方映像以 COPY --from 複製 node 與 npm，digest 記在 runtime-inputs.env（SCN-002）；第 3 題 overlay 預設在同一版改成 2.0.0（SCN-003）；第 4 題 runtime 映像 tag 與 VERSION 標記帶 Node 大版本，Node 一換就自動重建、重新發佈（SCN-005）。同日步驟 1 探測後重新核准（probe.md）：SCN-004 選建議「建置時明確失敗」，runtime 建置先檢查版本，1.x 以明確訊息停下、指出改成 2.0.0 以上或拿掉，installer 照現有機制還原舊版並重新啟動；SCN-003 最後一條選建議「改用檔頭判定」
 
 | Scenario | 核准日期 | 狀態 |
