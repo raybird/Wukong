@@ -105,7 +105,7 @@ Feature: Wukong 映像使用 Node 24，Memoria overlay 可以使用 2.0.0
 
 | 編號 | 事項 | 狀態 | 影響 |
 |------|------|------|------|
-| TBD-1 | Memoria 1.28.1 依賴 better-sqlite3 ^11.8.1，它在 Node 24 下有沒有 prebuild；沒有的話在 node:24-bookworm-slim 裡會需要編譯，可能建置失敗 | 待確認 | 步驟 1 探測得到答案。若裝不起來，SCN-004 的結果要改成升級時建置失敗並提示換版，需要重新核准 |
+| TBD-1 | Memoria 1.28.1 依賴 better-sqlite3 ^11.8.1，它在 Node 24 下有沒有 prebuild；沒有的話在 node:24-bookworm-slim 裡會需要編譯，可能建置失敗 | 已解決（2026-12-09 步驟 1 探測：沒有 prebuild，退回 node-gyp 後因映像沒有 Python 而建置失敗；1.x 各版都依賴 ^11.8.1，Node 24 只能用 Memoria 2.0.0 以上。見 probe.md 第 4 節） | 步驟 1 探測得到答案。若裝不起來，SCN-004 的結果要改成升級時建置失敗並提示換版，需要重新核准 |
 | TBD-2 | 升級到 Memoria 2.0.0 前是否要讓 installer 備份 memoria-data volume。overlay 是選用的，Memoria 端說資料相容、不需要 migration | 待確認 | 本次預設只在 docker.md 與 CHANGELOG 寫明手動備份（WAL 三個檔一起），不改 data-compatibility.json；不影響 SCN-001～SCN-004 |
 | TBD-3 | 映像裡 agent 透過 npm、npx 自行安裝的工具換到 Node 24 之後是否相容 | 待確認 | 不屬於 Wukong 釘選的內容，無法逐一驗證；CHANGELOG 列為使用者看得到的變更 |
 

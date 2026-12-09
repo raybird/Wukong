@@ -26,7 +26,7 @@
 
 ### 步驟 1 — 相容性探測與紅燈基線
 
-- 狀態：📝 待實作
+- 狀態：✅ 已完成（2026-12-09）
 - 驗收：SCN-001、SCN-003、SCN-004 的基線；TBD-1
 - 相依：無
 - 產出：本目錄的 `probe.md`，記錄命令、映像 digest 與輸出。探測用的 Dockerfile 放在 scratchpad，不提交。
@@ -36,6 +36,7 @@
   3. 以 `NODE_MAJOR=24` 建置 Memoria 1.28.1 runtime，確認裝得起來、在探測映像裡 `memoria --version` 成功（TBD-1）。
   4. 以現行 tag 規則重現 SCN-004：把 Node 18 的 1.28.1 runtime 發佈到 volume，換成探測映像後執行 memoria，記錄 NODE_MODULE_VERSION 失敗。
 - 完成判準：opencode baseline 檢查全數通過；2.0.0 runtime 在探測映像全綠、在 Node 18 映像失敗；1.28.1 在 Node 24 的結果已記錄並寫回 TBD-1；舊規則下的失敗可以重現。任何一項不如預期就停下回報，不往下實作。
+- 證據：[probe.md](./probe.md)。opencode baseline 11 passed、0 failed；2.0.0 runtime 在探測映像 14 項全綠，對照組 v0.26.1（Node 18）exit 1（init、remember、brief 失敗）；舊 tag 規則下 Node 18 runtime 掛到 Node 24 時 `memoria init` 以 NODE_MODULE_VERSION 108／137 失敗。不如預期兩項，已停下回報：1.28.1 以 Node 24 建置失敗（better-sqlite3 沒有 Node 24 prebuild，所有 1.x 都依賴 ^11.8.1），SCN-004 需要改寫；WAL 的 -wal、-shm 是暫時檔，SCN-003 最後一條需要改寫。
 
 ### 步驟 2 — 發版映像改用 Node 24
 
