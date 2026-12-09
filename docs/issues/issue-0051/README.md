@@ -64,20 +64,28 @@ Feature: Wukong 映像使用 Node 24，Memoria overlay 可以使用 2.0.0
     Then agent 容器內 memoria --version 是 2.0.0
     And init、remember、brief、memoria-vector-sync 成功，語意召回的 route_mode 是 vector 或 hybrid_vector
     And 以非 root 使用者走 entrypoint 時同樣成功
-    And ingest 之後 vectors.db 旁邊有 -wal 與 -shm，語意召回仍然可用
+    And ingest 之後向量庫的 SQLite 檔頭是 WAL（第 18、19 位元組為 2），之後語意召回的 route_mode 仍是 vector 或 hybrid_vector
 
   @SCN-004
-  Scenario: 鎖住舊版 Memoria 的部署換 Node 之後不沿用舊 runtime
-    Given volume 裡已發佈以 Node 18 建置的 Memoria runtime，.env 鎖住同一個 Memoria 版本
-    When 升級到 Node 24 的 Wukong 映像並執行 docker compose up -d
+  Scenario: 鎖住 Memoria 1.x 的部署升級時明確失敗並保留舊版
+    Given 啟用 overlay，.env 鎖住 Memoria 1.x，volume 裡是以 Node 18 建置的 runtime
+    When 以新版 installer 升級到 Node 24 的 Wukong
+    Then runtime 建置在安裝 Memoria 之前停下，訊息指出 Memoria 1.x 不支援 Node 24，要把 WUKONG_MEMORIA_VERSION 改成 2.0.0 以上或拿掉
+    And installer 還原升級前的版本並重新啟動
+    And 新版的 agent 容器不會掛著 Node 18 的 runtime 啟動
+
+  @SCN-005
+  Scenario: Node 大版本改變時重建並重新發佈 runtime
+    Given volume 裡已發佈以 Node 18 建置的 Memoria 2.0.0 以上 runtime，.env 鎖住同一個 Memoria 版本
+    When WUKONG_MEMORIA_NODE_MAJOR 改成 24 並執行 docker compose up -d
     Then compose 以 Node 24 建置 runtime 並重新發佈到 volume
-    And agent 容器內 memoria --version 成功，沒有 NODE_MODULE_VERSION 錯誤
+    And agent 容器內 memoria init 成功，沒有 NODE_MODULE_VERSION 錯誤
 ```
 
 ## Gherkin 核准紀錄
 
-- **核准 commit**: `待提交`
-- **核准來源**: 2026-12-09 使用者轉述 Memoria session 的通知後回覆「好可以開 issue」，範圍是換 Node 與升 Memoria。同日逐題確認，四題都選建議答案：第 1 題 Node 24（SCN-001）；第 2 題從 digest 釘選的官方映像以 COPY --from 複製 node 與 npm，digest 記在 runtime-inputs.env（SCN-002）；第 3 題 overlay 預設在同一版改成 2.0.0（SCN-003）；第 4 題 runtime 映像 tag 與 VERSION 標記帶 Node 大版本，Node 一換就自動重建、重新發佈（SCN-004）
+- **核准 commit**: `待提交`（舊基線 c1e033f）
+- **核准來源**: 2026-12-09 使用者轉述 Memoria session 的通知後回覆「好可以開 issue」，範圍是換 Node 與升 Memoria。同日逐題確認，四題都選建議答案：第 1 題 Node 24（SCN-001）；第 2 題從 digest 釘選的官方映像以 COPY --from 複製 node 與 npm，digest 記在 runtime-inputs.env（SCN-002）；第 3 題 overlay 預設在同一版改成 2.0.0（SCN-003）；第 4 題 runtime 映像 tag 與 VERSION 標記帶 Node 大版本，Node 一換就自動重建、重新發佈（SCN-005）。同日步驟 1 探測後重新核准（probe.md）：SCN-004 選建議「建置時明確失敗」，runtime 建置先檢查版本，1.x 以明確訊息停下、指出改成 2.0.0 以上或拿掉，installer 照現有機制還原舊版並重新啟動；SCN-003 最後一條選建議「改用檔頭判定」
 
 | Scenario | 核准日期 | 狀態 |
 |----------|---------|------|
@@ -85,6 +93,7 @@ Feature: Wukong 映像使用 Node 24，Memoria overlay 可以使用 2.0.0
 | SCN-002 | 2026-12-09 | 已核准 |
 | SCN-003 | 2026-12-09 | 已核准 |
 | SCN-004 | 2026-12-09 | 已核准 |
+| SCN-005 | 2026-12-09 | 已核准 |
 
 ## 重構步驟概要
 
@@ -114,6 +123,7 @@ Feature: Wukong 映像使用 Node 24，Memoria overlay 可以使用 2.0.0
 | 日期 | 異動 |
 |------|------|
 | 2026-12-09 | 建立 issue 文件；SCN-001～SCN-004 核准（來源見核准紀錄） |
+| 2026-12-09 | 步驟 1 探測後修訂規格並重新核准（舊基線 c1e033f）：SCN-003 的 WAL 判定改用檔頭；SCN-004 改為鎖住 1.x 時明確失敗並保留舊版；原 SCN-004 的重建行為移到 SCN-005 |
 
 ---
 **建立日期**: 2026-12-09  

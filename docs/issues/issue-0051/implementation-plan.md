@@ -57,13 +57,15 @@
 ### 步驟 4 — overlay 預設與 runtime 識別
 
 - 狀態：📝 待實作
-- 驗收：SCN-003、SCN-004
+- 驗收：SCN-003、SCN-004、SCN-005
 - 相依：步驟 2
 - 產出：`docker-compose.memoria.yml`、`docker/memoria-runtime/Dockerfile`、`docker/memoria-runtime/publish.sh`、`scripts/test-memoria-runtime.sh`、`.env.example`。
 - 完成判準：
-  - `scripts/test-memoria-runtime.sh` 新增兩項檢查，修改前先紅：（a）同一個 Memoria 版本、不同 Node 大版本的 runtime 發佈到同一個 volume 時，會重新發佈而不是回報 already published；（b）ingest 之後 `vectors.db-wal`、`vectors.db-shm` 存在，語意召回 route_mode 仍是 vector 或 hybrid_vector。
+  - `scripts/test-memoria-runtime.sh` 新增檢查，修改前先紅：（a）同一個 Memoria 版本、不同 Node 大版本的 runtime 發佈到同一個 volume 時，會重新發佈而不是回報 already published（SCN-005）；（b）ingest 之後向量庫檔頭是 WAL，語意召回 route_mode 仍是 vector 或 hybrid_vector（SCN-003）；（c）Node 配對以 `memoria init` 判定，不只看 `--version`（probe.md 第 5 節：不相容時 `--version` 仍回傳 0）。
   - 修改後，以預設值建置的 runtime 對步驟 2 的映像跑這支腳本全綠（SCN-003）。
-  - 依步驟 1 第 4 點的重現程序，用新的 tag 規則再做一次：`docker compose up -d` 重建並重新發佈 runtime，agent 容器內 `memoria --version` 成功（SCN-004）。
+  - runtime Dockerfile 在 `npm install` 之前檢查 Memoria 大版本：`MEMORIA_VERSION=1.28.1` 時建置失敗，訊息含要改的變數與 2.0.0；修改前同一個建置是在 node-gyp 才失敗、訊息沒有提到版本（SCN-004）。
+  - SCN-004 的 installer 部分：activation 失敗時還原舊版並重新啟動是既有行為，以 `bash scripts/test-installer-upgrade.sh` 確認仍通過；用新的 overlay 與探測映像在臨時 compose 專案做一次 `docker compose up -d`，確認 runtime 建置失敗時 agent 容器沒有啟動。
+  - SCN-005：以 Node 18 建置 2.0.0 runtime（Memoria 2.0.0 在 Node 18 本來就不能用，所以只用來產生一個舊 Node 的發佈）發佈到 volume，改成預設的 Node 24 後 `docker compose up -d`，確認重新發佈、`memoria init` 成功。
   - `bash scripts/test-docker-runtime.sh` 通過（project.md：動到 compose 與 `.env.example` 時必跑）。
 
 ### 步驟 5 — 文件
