@@ -126,6 +126,7 @@ Feature: Wukong 映像使用 Node 24，Memoria overlay 可以使用 2.0.0
 | TBD-3 | 映像裡 agent 透過 npm、npx 自行安裝的工具換到 Node 24 之後是否相容 | 不影響本次交付（2026-12-09。追蹤：無，這些工具不在 Wukong 釘選的範圍，無法逐一驗證；CHANGELOG 與 docker.md 已寫明 agent 自行安裝的工具改在 Node 24 執行） | 使用者自行安裝的工具可能需要更新；不影響 SCN-001～SCN-005 |
 | TBD-4 | 審查 M-1（需決策）：.env 同時鎖 1.x 與 WUKONG_MEMORIA_NODE_MAJOR=18 時，舊的建置檢查看 runtime 自己的 Node 而放行，Node 18 的 runtime 會掛到 Node 24 的 agent | 已解決（2026-12-09 使用者選建議「一律拒絕 1.x」：建置檢查不再看 Node，Memoria 大版本小於 2 一律拒絕，升級注意補刪除 NODE_MAJOR=18，加 Node 18 加 1.x 的測試；overlay 從此不支援 1.x。見 implementation-plan.md 步驟 6） | SCN-004 |
 | TBD-5 | 審查 N-3（舊映像由 Debian 套件間接帶進的 eslint、webpack、terser、handlebars、node-gyp、gyp、nodejs 指令在新映像沒有了）與 N-4（README 狀態欄、涉及檔案未列根目錄 AGENTS.md） | 不影響本次交付（2026-12-09 使用者選擇不修，在 PR 揭露。追蹤：無，這些指令不是 Wukong 宣告提供的工具，Node 與 npm 本身仍在；狀態欄依流程在審查後更新，涉及檔案只是索引） | agent 若依賴這些間接指令需自行安裝；不影響 SCN-001～SCN-005 |
+| TBD-6 | 審查 review-9daf23a 的建議：S-1 餘缺（兩支測試腳本的註解與 fail 訊息仍說 2.x 換 Node 會 NODE_MODULE_VERSION）、N-6（重跑同步的檢查在第二次同步失敗時也會通過）、N-7（apt 檢查抓不到 nodejs;、npm=版本、接續區塊夾註解行等寫法） | 已解決（2026-12-09 使用者選建議：S-1 餘缺與 N-6 修正，見 implementation-plan.md 步驟 7；N-7 不修，追蹤：無，兩個 Dockerfile 目前的寫法都抓得到，映像實際的套件另有 smoke 與 SCN-002 的實查證據） | SCN-002、SCN-003、SCN-005 |
 
 ## Timeline
 

@@ -104,3 +104,13 @@
   - 綠燈：重建預設 runtime 後 `bash scripts/test-memoria-runtime.sh "" wukong-issue51-release:local` exit 0，21 項全部通過（新增：舊格式標記 `2.0.0` 重新發佈、重跑同步不警告、1.28.1 在 Node 24 與 Node 18 都被拒、v1.28.1 被拒）。`test-docker-runtime.sh`、`test-release-image.sh`（all 與 `smoke wukong-issue51-release:local`）、`test-release-workflow.sh`、`test-release-manifest.sh`、`test-installer-upgrade.sh` 都 exit 0。
   - 沒有新增資料時的 vector-sync 仍會在 `embedded` 與 `unchanged` 都是 0（或讀不到）時警告，issue-7 的防護不變。
 
+### 步驟 7 — 處理 review-9daf23a 的建議
+
+- 狀態：✅ 已完成（2026-12-09）
+- 驗收：SCN-003、SCN-005（測試判準與敘述）
+- 相依：步驟 6；審查報告 [review-9daf23a.md](./review-9daf23a.md)（PASS，附建議）
+- 範圍（2026-12-09 使用者決定，見 README TBD-6）：S-1 餘缺、N-6 修正；N-7 不修。
+- 產出：`scripts/test-memoria-runtime.sh`（檔頭註解改寫 1.x 與 2.x 的差別；「重跑同步不警告」同時要求輸出含 `nothing new`）、`scripts/test-release-image.sh`（`check_memoria_node_major` 的註解與 fail 訊息不再說 2.x 換 Node 會 NODE_MODULE_VERSION）。
+- 完成判準：N-6 的新判準在第二次同步失敗時會紅；修改後 Memoria runtime 測試與發版映像檢查全綠。
+- 證據：判準對照（同一段比對邏輯套在兩種輸出上）：第二次同步失敗、輸出只有 `❌ 執行失敗: sessions.db not found` 時，舊判準通過、新判準失敗；正常重跑（`done: nothing new; 5 entities already current`）時新判準通過。`bash scripts/test-memoria-runtime.sh "" wukong-issue51-release:local` exit 0，21 項全部通過；`test-release-image.sh`（all 與 `smoke wukong-issue51-release:local`）exit 0。S-1 的修改只動註解與訊息文字，不改檢查邏輯。
+

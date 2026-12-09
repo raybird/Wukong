@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # End-to-end check for the optional Memoria runtime overlay.
 #
-# The pairing this guards: the runtime image bundles better-sqlite3 and
-# onnxruntime as ABI-specific native modules, and they are loaded by the Node
-# inside the *Wukong* image, not the one they were built against. Nothing at
-# build time notices a mismatch — it surfaces as NODE_MODULE_VERSION at the
-# moment the agent shells out, which is exactly where nobody is looking.
+# The pairing this guards: the runtime is built on one Node and loaded by the Node
+# inside the *Wukong* image. Memoria 1.x bundled better-sqlite3 as an ABI-specific
+# prebuild, so a mismatch surfaced as NODE_MODULE_VERSION at the moment the agent
+# shelled out, exactly where nobody is looking. Memoria 2.x uses node:sqlite and its
+# helper's native modules (@libsql/client, onnxruntime-node) are N-API, which was
+# measured to survive a Node change (review-fdb04bf S-1); only the matching pair
+# is verified, and this script is that verification.
 #
 # So this does not compare version strings. It publishes the runtime into a real
 # volume, mounts it into the real Wukong image, and runs the commands the agent
@@ -165,9 +167,11 @@ fi
 # A second sync with nothing new must not warn: since Memoria 1.37 ingest skips rows
 # that are already current and reports them as `unchanged`, so `embedded:0` alone is
 # not the issue-7 failure (review-fdb04bf S-2).
+# Require the positive "nothing new" line too: absence of WARNING alone also holds
+# when the second sync fails outright (review-9daf23a N-6).
 resync_out="$(run_in_wukong 'memoria init >/dev/null 2>&1; memoria remember "重跑同步" >/dev/null 2>&1; memoria-vector-sync >/dev/null 2>&1; memoria-vector-sync' 2>&1 || true)"
-if grep -q "WARNING" <<<"$resync_out"; then
-    fail "re-running vector-sync with nothing new printed a warning:"
+if grep -q "WARNING" <<<"$resync_out" || ! grep -q "nothing new" <<<"$resync_out"; then
+    fail "re-running vector-sync with nothing new did not report 'nothing new' cleanly:"
     printf '%s\n' "$resync_out" | tail -3 | sed 's/^/    /' >&2
 else
     pass "re-running vector-sync with nothing new does not warn"

@@ -180,14 +180,13 @@ check_opencode_version() {
     fail "image runs opencode '${reported}', but release/runtime-inputs.env pins $expected"
 }
 
-# The optional Memoria overlay mounts a runtime whose native modules
-# (better-sqlite3, onnxruntime) are ABI-specific prebuilds, and they are loaded by
-# THIS image's Node. Bumping the base image's Node major therefore breaks every
-# deployment that enabled the overlay — with a NODE_MODULE_VERSION error raised
-# inside the agent's shell, where nobody is watching. A full end-to-end check
-# (scripts/test-memoria-runtime.sh) builds a ~2.2 GB image and is far too heavy to
-# run per release, but comparing the two declared majors costs nothing and catches
-# exactly this drift.
+# The optional Memoria overlay mounts a runtime built on the Node major that
+# docker-compose.memoria.yml declares, and THIS image's Node loads it. Memoria 1.x
+# died with NODE_MODULE_VERSION on a mismatch; 2.x's N-API modules were measured to
+# survive one (review-fdb04bf S-1), but only the matching pair is verified. A full
+# end-to-end check (scripts/test-memoria-runtime.sh) builds a ~2.2 GB image and is
+# far too heavy to run per release, but comparing the two declared majors costs
+# nothing and keeps the pair the one that was verified.
 check_memoria_node_major() {
   local image_node="${1:-}" image_major overlay overlay_major
   overlay="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/docker-compose.memoria.yml"
@@ -204,9 +203,9 @@ check_memoria_node_major() {
 
   [[ "$image_major" == "$overlay_major" ]] ||
     fail "node major drift: release image has $image_major, docker-compose.memoria.yml \
-defaults WUKONG_MEMORIA_NODE_MAJOR to $overlay_major. The Memoria overlay's native \
-modules are built for the latter and will fail with NODE_MODULE_VERSION. Update the \
-overlay default and re-run scripts/test-memoria-runtime.sh."
+defaults WUKONG_MEMORIA_NODE_MAJOR to $overlay_major. The Memoria runtime is built for \
+the latter, and only a matching pair is verified. Update the overlay default and \
+re-run scripts/test-memoria-runtime.sh."
 }
 
 case "${1:-all}" in
